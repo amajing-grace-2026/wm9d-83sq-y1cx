@@ -1,0 +1,1336 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#17241b">
+<meta name="description" content="Tower defense: bangun tower, upgrade, dan kombinasikan elemen.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="brand/ikon-192.png">
+<link rel="icon" href="brand/favicon-32.png">
+<title>Tower Defense</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #17241b; color: #eee;
+    font-family: Segoe UI, Arial, sans-serif;
+    display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 8px;
+  }
+  #hud {
+    width: 960px; max-width: 100%; display: flex; flex-wrap: wrap; justify-content: space-between;
+    align-items: center; gap: 6px 14px; padding: 8px 12px; background: #243a2b;
+    border-radius: 8px 8px 0 0; font-size: 15px; font-weight: 600;
+  }
+  #hud b { color: #ffd34d; }
+  #hud button { background: #33503b; color: #eee; border: none; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-weight: 700; }
+  #wrap { display: flex; gap: 10px; width: 960px; max-width: 100%; align-items: flex-start; }
+  #stage { flex: 1 1 auto; min-width: 0; }
+  canvas { width: 100%; height: auto; display: block; border-radius: 0 0 8px 8px; cursor: pointer; background: #3c6b3a; }
+  #side {
+    width: 260px; flex: 0 0 260px; background: #243a2b; border-radius: 8px; padding: 10px;
+    font-size: 13px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .tbtn {
+    background: #33503b; border: 2px solid transparent; color: #eee; border-radius: 6px;
+    padding: 5px 8px; text-align: left; cursor: pointer; font-size: 12px; display: flex; justify-content: space-between; align-items: center;
+  }
+  .tbtn.sel { border-color: #ffd34d; }
+  .tbtn.poor { opacity: .45; }
+  .tbtn small { color: #aac; display: block; font-size: 11px; }
+  .tkey { color: #ffd34d; font-weight: 700; margin-right: 6px; }
+  .badge { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #1b2a1f; margin-left: 4px; }
+  #info { min-height: 150px; background: #1b2a1f; border-radius: 6px; padding: 8px; font-size: 12px; line-height: 1.45; }
+  #preview { font-size: 11px; color: #cde; background: #1b2a1f; border-radius: 6px; padding: 6px 8px; line-height: 1.4; }
+  .row { display: flex; gap: 6px; }
+  .row button {
+    flex: 1; background: #ffd34d; color: #222; border: none; border-radius: 6px;
+    padding: 7px; font-weight: 700; cursor: pointer; font-size: 12px;
+  }
+  .row button.alt { background: #7aa7ff; }
+  .row button.red { background: #ff8a7a; }
+  .row button:disabled { opacity: .4; cursor: not-allowed; }
+  #overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none;
+    align-items: center; justify-content: center; z-index: 10; padding: 10px;
+  }
+  #overlay .box {
+    background: #243a2b; padding: 22px; border-radius: 10px; text-align: center; max-width: 440px; width: 100%;
+  }
+  #overlay h2 { margin-top: 0; }
+  #overlay button {
+    background: #ffd34d; border: none; padding: 9px 18px; border-radius: 6px;
+    font-weight: 700; cursor: pointer; margin: 4px;
+  }
+  .opt { display: flex; gap: 6px; justify-content: center; margin: 8px 0; }
+  .opt label { background: #33503b; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+  .opt input { margin-right: 4px; }
+  select { background: #1b2a1f; color: #eee; border: 1px solid #456; border-radius: 6px; padding: 5px; }
+  @media (max-width: 860px) {
+    #wrap { flex-direction: column; }
+    #side { width: 100%; flex: none; }
+  }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <span>Level <b id="hLevel">1</b>/<span id="hMax">10</span> <span id="hName"></span></span>
+  <span>Gold <b id="hGold">0</b></span>
+  <span>Nyawa <b id="hLives">0</b></span>
+  <span>Gelombang <b id="hWave">0</b>/<span id="hWaves">0</span></span>
+  <span id="hDiff" style="font-size:12px;color:#aac"></span>
+  <span>
+    <button id="btnPause">Pause (Spasi)</button>
+    <button id="btnSpeed">x1</button>
+    <button id="btnSound">Suara: on</button>
+    <button id="btnMenu">Menu</button>
+  </span>
+</div>
+
+<div id="wrap">
+  <div id="stage"><canvas id="cv" width="960" height="640"></canvas></div>
+  <div id="side">
+    <div style="font-weight:700">Bangun Tower <span style="font-weight:400;color:#aac;font-size:11px">(tombol 1-8)</span></div>
+    <div id="towerBtns"></div>
+    <div style="font-weight:700;margin-top:2px">Info</div>
+    <div id="info"></div>
+    <div id="preview"></div>
+    <div class="row"><button id="btnStart">Mulai Gelombang (Enter)</button></div>
+    <div class="row">
+      <button class="alt" id="btnUpg">Upgrade (U)</button>
+      <button class="red" id="btnSell">Jual 50% (X)</button>
+    </div>
+    <div class="row"><button class="alt" id="btnUndo">Batal bangun (Z)</button></div>
+    <div style="font-size:11px;color:#aac;line-height:1.4">
+      Klik tower di peta untuk memilihnya. Esc membatalkan pilihan. Jual memberi 50% dari harga beli tower; titik bekas tower bisa dipakai lagi.
+    </div>
+  </div>
+</div>
+
+<footer style="width:960px;max-width:100%;margin-top:10px;font-size:13px;color:#aac;text-align:center">
+  Dibuat oleh <img src="brand/logo-kecil-gelap.svg" alt="Amajing Labs" height="16" style="vertical-align:middle"> ·
+  <a href="https://forms.gle/fZAtNMCwKqhQhgpKA" target="_blank" rel="noopener" style="color:#ffd34d">💬 Kirim masukan</a> ·
+  <a href="https://saweria.co/amajinglabs" target="_blank" rel="noopener" style="color:#ffd34d">☕ Traktir kopi</a>
+</footer>
+
+<div id="overlay">
+  <div class="box">
+    <h2 id="ovT">Judul</h2>
+    <p id="ovP"></p>
+    <div id="ovX"></div>
+    <div id="ovB"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+'use strict';
+
+/* =====================================================================
+   DATA
+   ===================================================================== */
+
+const ELEM = {
+  phys:   { name: 'Fisik',   col: '#dddddd' },
+  fire:   { name: 'Api',     col: '#ff7a33' },
+  ice:    { name: 'Es',      col: '#7fd8ff' },
+  poison: { name: 'Racun',   col: '#8dff4d' },
+  light:  { name: 'Petir',   col: '#ffe85a' }
+};
+
+// proj: 'homing' (mengejar musuh), 'line' (peluru lurus, bisa tembus), 'instant' (rantai petir)
+const TOWERS = {
+  rapid: {
+    name: 'Rapid', cost: 60, color: '#e8e8e8', elem: 'phys', range: 120, cd: 0.25, dmg: 6, proj: 'homing', speed: 520,
+    desc: 'Tembakan sangat cepat, 1 peluru.',
+    upg: [
+      { cost: 70,  dmg: 9,  cd: 0.2 },
+      { cost: 120, dmg: 13, cd: 0.16 },
+      { cost: 200, dmg: 18, cd: 0.13, shots: 2, spreadA: 0.2 }
+    ]
+  },
+  spread: {
+    name: 'Spread', cost: 110, color: '#ffb347', elem: 'phys', range: 110, cd: 0.9, dmg: 5, shots: 5, spreadA: 0.5, proj: 'line', speed: 420,
+    desc: '5 peluru ke arah berbeda, tembakan lambat.',
+    upg: [
+      { cost: 120, dmg: 7 },
+      { cost: 180, dmg: 9, shots: 7 },
+      { cost: 260, dmg: 12, shots: 9, spreadA: 0.7 }
+    ]
+  },
+  bomb: {
+    name: 'Bomb', cost: 150, color: '#555', elem: 'fire', range: 150, cd: 2.2, dmg: 40, splash: 70, proj: 'homing', speed: 260,
+    desc: 'Bom area luas (api), tembakan lambat.',
+    upg: [
+      { cost: 180, dmg: 60, splash: 85 },
+      { cost: 260, dmg: 85, splash: 100, burn: 3 },
+      { cost: 360, dmg: 120, splash: 115, burn: 4 }
+    ]
+  },
+  arrow: {
+    name: 'Panah', cost: 40, color: '#9bd47a', elem: 'phys', range: 130, cd: 0.6, dmg: 8, proj: 'homing', speed: 520,
+    desc: 'Murah dan cepat. Cocok untuk awal.',
+    upg: [
+      { cost: 45, dmg: 12 },
+      { cost: 80, dmg: 17, cd: 0.5 },
+      { cost: 130, dmg: 24, cd: 0.42 }
+    ]
+  },
+  frost: {
+    name: 'Frost', cost: 90, color: '#7fd8ff', elem: 'ice', range: 120, cd: 0.8, dmg: 3, slow: 0.4, slowT: 2, proj: 'homing', speed: 380,
+    desc: 'Memperlambat musuh. Bekukan dengan upgrade.',
+    upg: [
+      { cost: 110, dmg: 5, slow: 0.5 },
+      { cost: 170, dmg: 7, slow: 0.55, slowT: 3 },
+      { cost: 250, dmg: 10, slow: 0.6, slowT: 4, freeze: 0.25 }
+    ]
+  },
+  venom: {
+    name: 'Venom', cost: 100, color: '#8dff4d', elem: 'poison', range: 125, cd: 0.7, dmg: 2, poison: 4, poisonT: 3, proj: 'homing', speed: 360,
+    desc: 'Racun menumpuk, melukai terus-menerus.',
+    upg: [
+      { cost: 120, poison: 6 },
+      { cost: 180, poison: 8, poisonT: 4 },
+      { cost: 280, poison: 11, poisonT: 5, spread: true }
+    ]
+  },
+  bolt: {
+    name: 'Petir', cost: 130, color: '#ffe85a', elem: 'light', range: 130, cd: 1.0, dmg: 14, chain: 2, proj: 'instant',
+    desc: 'Petir melompat ke musuh terdekat.',
+    upg: [
+      { cost: 150, dmg: 22, chain: 3 },
+      { cost: 220, dmg: 32, chain: 4 },
+      { cost: 320, dmg: 44, chain: 5 }
+    ]
+  },
+  sniper: {
+    name: 'Sniper', cost: 200, color: '#c48bff', elem: 'phys', range: 260, cd: 2.8, dmg: 110, pierce: 2, proj: 'line', speed: 900,
+    desc: 'Jarak jauh, damage tinggi, menembus musuh.',
+    upg: [
+      { cost: 230, dmg: 170 },
+      { cost: 320, dmg: 240, range: 300 },
+      { cost: 460, dmg: 340, pierce: 3 }
+    ]
+  }
+};
+const TOWER_KEYS = Object.keys(TOWERS);
+
+// Combo elemen (dicek dari status musuh saat kena serangan):
+const COMBO_INFO = [
+  'Api pada musuh diperlambat/beku: Uap, damage x1.4',
+  'Petir pada musuh beracun: Konduksi, damage x1.3, racun menyebar ke musuh terdekat',
+  'Api pada musuh beracun: Api Beracun, damage x1.25 + terbakar',
+  'Fisik pada musuh beku: Pecah Beku, damage x1.5'
+];
+
+// Musuh: res = pengali damage per elemen (0.6 = hanya 60% damage)
+const ENEMY = {
+  grunt:  { hp: 1,   spd: 44, reward: 5, r: 20, res: {},                  lives: 1, label: 'Grunt' },
+  runner: { hp: 0.55, spd: 72, reward: 5, r: 18, res: { light: 1.25 },    lives: 1, label: 'Runner (lemah Petir)' },
+  tank:   { hp: 2.6, spd: 30, reward: 9, r: 24, res: { phys: 0.6 },       lives: 1, label: 'Tank (kebal Fisik 40%)' },
+  boss:   { hp: 9,   spd: 26, reward: 60, r: 30, res: { poison: 0.5 },    lives: 3, label: 'Boss (tahan Racun)' }
+};
+
+const DIFF = {
+  easy:   { name: 'Mudah',  hp: 0.75, lives: 5,  gold: 1.1 },
+  normal: { name: 'Normal', hp: 1,    lives: 0,  gold: 1 },
+  hard:   { name: 'Sulit',  hp: 1.2,  lives: -2, gold: 0.95 }
+};
+
+const LEVELS = [
+  { name: 'Lembah', waves: 5, lives: 20, hpMul: 2.0, extra: 3, bg: '#3c6b3a', pc: '#a88b63', path: [[0,120],[260,120],[260,300],[90,300],[90,480],[560,480],[560,200],[760,200],[760,520],[960,520]], spots: [[180,190],[330,190],[330,230],[180,410],[330,400],[460,400],[640,300],[460,200],[650,410],[860,300]] },
+  { name: 'Hutan', waves: 6, lives: 20, hpMul: 1.8, extra: 3, bg: '#24482c', pc: '#8c6e4a', path: [[0,560],[200,560],[200,80],[420,80],[420,500],[640,500],[640,120],[900,120],[900,300],[960,300]], spots: [[120,420],[270,300],[300,200],[500,300],[520,420],[720,300],[720,420],[820,200],[560,200],[340,400]] },
+  { name: 'Gurun', waves: 7, lives: 18, hpMul: 1.6, extra: 2, bg: '#c9a863', pc: '#e2c98f', path: [[0,320],[150,320],[150,60],[330,60],[330,260],[520,260],[520,540],[740,540],[740,160],[960,160]], spots: [[80,200],[230,160],[240,400],[420,140],[420,380],[600,380],[650,200],[820,300],[840,450],[600,600]] },
+  { name: 'Kota', waves: 7, lives: 18, bg: '#6b7a52', pc: '#9a9a9c', path: [[0,80],[320,80],[320,220],[120,220],[120,400],[440,400],[440,560],[960,560]], spots: [[200,130],[420,160],[220,300],[330,320],[280,470],[520,320],[600,460],[700,300],[800,420],[520,140]] },
+  { name: 'Gunung', waves: 8, lives: 17, bg: '#5d6b58', pc: '#8d8f96', path: [[0,500],[180,500],[180,300],[400,300],[400,100],[620,100],[620,400],[820,400],[820,200],[960,200]], spots: [[100,380],[260,220],[300,400],[500,200],[500,420],[700,240],[720,460],[880,300],[420,470],[555,270]] },
+  { name: 'Pantai', waves: 8, lives: 17, bg: '#4d9c8a', pc: '#e2c98f', path: [[0,160],[240,160],[240,420],[500,420],[500,160],[740,160],[740,420],[960,420]], spots: [[120,260],[360,290],[360,500],[620,290],[620,80],[860,300],[860,520],[400,80],[120,500],[600,500]] },
+  { name: 'Industri', waves: 9, lives: 16, bg: '#4b4f57', pc: '#7d8088', path: [[0,600],[120,600],[120,380],[380,380],[380,140],[560,140],[560,480],[800,480],[800,220],[960,220]], spots: [[220,500],[240,280],[500,260],[470,460],[680,320],[700,140],[880,380],[180,160],[430,570],[600,600]] },
+  { name: 'Salju', waves: 9, lives: 16, bg: '#cfe0ea', pc: '#f2f7fa', path: [[0,320],[260,320],[260,100],[500,100],[500,300],[700,300],[700,520],[960,520]], spots: [[130,220],[370,200],[380,400],[600,200],[620,420],[820,380],[820,200],[430,500],[140,420],[600,560]] },
+  { name: 'Kastil', waves: 10, lives: 15, bg: '#3f4f3a', pc: '#8d8f96', path: [[0,100],[160,100],[160,540],[360,540],[360,260],[600,260],[600,540],[800,540],[800,120],[960,120]], spots: [[80,220],[260,200],[260,420],[460,400],[480,180],[700,380],[700,200],[880,300],[480,520],[880,520]] },
+  { name: 'Istana', waves: 12, lives: 15, bg: '#34405a', pc: '#c8b89a', path: [[0,300],[120,300],[120,100],[300,100],[300,500],[480,500],[480,140],[660,140],[660,500],[840,500],[840,260],[960,260]], spots: [[220,200],[210,400],[400,300],[400,430],[560,300],[560,200],[740,320],[750,440],[900,400],[880,160]] }
+];
+
+/* =====================================================================
+   SPRITES (hasil render Blender; jika gagal dimuat, dipakai gambar cadangan)
+   ===================================================================== */
+
+const SPR = { tower: {}, enemy: {} };
+function loadSprites() {
+  for (const k of TOWER_KEYS) {
+    SPR.tower[k] = [];
+    for (let l = 0; l < 4; l++) {
+      const img = new Image();
+      img.onload = () => { img.ok = true; };
+      img.src = 'sprites/tower_' + k + '_' + l + '.png';
+      SPR.tower[k][l] = img;
+    }
+  }
+  for (const k of Object.keys(ENEMY)) {
+    const img = new Image();
+    img.onload = () => { img.ok = true; };
+    img.src = 'sprites/enemy_' + k + '.png';
+    SPR.enemy[k] = img;
+  }
+}
+
+/* =====================================================================
+   AUDIO (sintesis sederhana, tanpa file)
+   ===================================================================== */
+
+let AC = null;
+let muted = false;
+let simMode = false;
+const SFX = {
+  build:   [520, 780, 0.08, 'square'],
+  hit:     [300, 200, 0.03, 'sawtooth'],
+  kill:    [500, 250, 0.06, 'square'],
+  upgrade: [600, 1200, 0.18, 'triangle'],
+  sell:    [700, 1000, 0.1, 'sine'],
+  undo:    [800, 400, 0.1, 'sine'],
+  wave:    [220, 440, 0.35, 'sawtooth'],
+  lose:    [200, 60, 0.6, 'sawtooth'],
+  win:     [500, 1000, 0.5, 'triangle'],
+  err:     [180, 120, 0.1, 'square']
+};
+function sfx(name) {
+  if (muted || simMode) return;
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    const p = SFX[name];
+    if (!p) return;
+    const t = AC.currentTime;
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = p[3];
+    o.frequency.setValueAtTime(p[0], t);
+    o.frequency.exponentialRampToValueAtTime(p[1], t + p[2]);
+    g.gain.setValueAtTime(0.05, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + p[2]);
+    o.connect(g).connect(AC.destination);
+    o.start(t);
+    o.stop(t + p[2]);
+  } catch (e) { /* audio tidak tersedia */ }
+}
+
+/* =====================================================================
+   STATE
+   ===================================================================== */
+
+const canvas = document.getElementById('cv');
+const ctx = canvas.getContext('2d');
+const W = 960, H = 640;
+
+let progress = { unlocked: 0, diff: 'normal' };
+let levelIdx = 0, level = null, diffKey = 'normal';
+let gold = 0, lives = 0, waveNo = 0, totalWaves = 0;
+let towers = [], enemies = [], projs = [], fxs = [], texts = [];
+let spawnQ = [], spawnT = 0, waveActive = false;
+let phase = 'menu';            // 'menu' | 'play' | 'paused' | 'over' | 'won' | 'gameWon'
+let speed = 1;
+let buildSel = null;           // tipe tower yang akan dibangun
+let selTower = null;           // tower yang dipilih di peta
+let hoverSpot = null;
+let lastBuild = null;          // { tower, cost } untuk tombol Batal bangun
+let segs = [], pathLen = 0;
+let bgCanvas = null;
+let time = 0;
+
+/* =====================================================================
+   HELPERS
+   ===================================================================== */
+
+function dist(ax, ay, bx, by) { return Math.hypot(ax - bx, ay - by); }
+
+function buildPath(pts) {
+  segs = []; pathLen = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+    const len = dist(x1, y1, x2, y2);
+    segs.push({ x1, y1, x2, y2, start: pathLen, len });
+    pathLen += len;
+  }
+}
+
+function posAt(d) {
+  for (const s of segs) {
+    if (d <= s.start + s.len) {
+      const t = (d - s.start) / s.len;
+      return { x: s.x1 + (s.x2 - s.x1) * t, y: s.y1 + (s.y2 - s.y1) * t };
+    }
+  }
+  const l = segs[segs.length - 1];
+  return { x: l.x2, y: l.y2 };
+}
+
+function distToPath(x, y) {
+  let best = Infinity;
+  for (const s of segs) {
+    const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+    const l2 = dx * dx + dy * dy;
+    let t = l2 === 0 ? 0 : ((x - s.x1) * dx + (y - s.y1) * dy) / l2;
+    t = Math.max(0, Math.min(1, t));
+    best = Math.min(best, dist(x, y, s.x1 + dx * t, s.y1 + dy * t));
+  }
+  return best;
+}
+
+// Statistik tower = dasar + semua upgrade yang sudah dibeli
+function stats(t) {
+  const b = TOWERS[t.type];
+  const s = {
+    range: b.range, cd: b.cd, dmg: b.dmg, shots: b.shots || 1, spreadA: b.spreadA || 0.3,
+    splash: b.splash || 0, slow: b.slow || 0, slowT: b.slowT || 0, freeze: b.freeze || 0,
+    poison: b.poison || 0, poisonT: b.poisonT || 0, spread: !!b.spread, burn: b.burn || 0,
+    chain: b.chain || 0, pierce: b.pierce || 0, speed: b.speed || 400, proj: b.proj, elem: b.elem
+  };
+  for (let i = 0; i < t.lvl; i++) {
+    const u = b.upg[i];
+    for (const k in u) if (k !== 'cost') s[k] = u[k];
+  }
+  return s;
+}
+
+function sellValue(t) { return Math.floor(TOWERS[t.type].cost * 0.5); }
+
+function addText(s, x, y, color) { texts.push({ s, x, y, t: 0, color: color || '#fff' }); }
+
+function fxFrom(s) {
+  return { slow: s.slow, slowT: s.slowT, freeze: s.freeze, poison: s.poison, poisonT: s.poisonT, spread: s.spread, burn: s.burn };
+}
+
+/* =====================================================================
+   WAVES
+   ===================================================================== */
+
+function makeWave(w) {
+  const L = levelIdx, dk = DIFF[diffKey];
+  const n = 5 + Math.round(w * 1.6) + Math.floor(L / 2) + (level.extra || 0);
+  const hpBase = (20 + 7 * w) * (1 + 0.07 * L) * dk.hp * (level.hpMul || 1);
+  const list = [];
+  let at = 1.0;
+  for (let i = 0; i < n; i++) {
+    let kind = 'grunt';
+    if (w >= 2 && i % 3 === 1) kind = 'runner';
+    if (w >= 3 && i % 5 === 4) kind = 'tank';
+    if (w === totalWaves && i === n - 1) kind = 'boss';
+    const E = ENEMY[kind];
+    list.push({
+      kind,
+      hp: Math.round(hpBase * E.hp),
+      spd: E.spd * (1 + 0.01 * Math.min(w, 15)),
+      reward: E.reward + Math.floor(w / 3),
+      at
+    });
+    at += kind === 'runner' ? 0.6 : 0.9;
+  }
+  return list;
+}
+
+function waveSummary(w) {
+  if (w > totalWaves) return '-';
+  const list = makeWave(w);
+  const c = {};
+  list.forEach(e => c[e.kind] = (c[e.kind] || 0) + 1);
+  return Object.keys(c).map(k => c[k] + ' ' + ENEMY[k].label.split(' ')[0]).join(', ');
+}
+
+/* =====================================================================
+   COMBAT
+   ===================================================================== */
+
+function spawnEnemy(s) {
+  const E = ENEMY[s.kind];
+  enemies.push({
+    kind: s.kind, hp: s.hp, maxHp: s.hp, spd: s.spd, reward: s.reward, r: E.r,
+    d: 0, x: segs[0].x1, y: segs[0].y1,
+    slowT: 0, slowA: 0, frozenT: 0, poison: [], burnT: 0, burnDps: 0,
+    flash: 0, dead: false, phase: Math.random() * 6
+  });
+}
+
+function spreadPoisonFrom(e, stack) {
+  let best = null, bd = 80;
+  for (const o of enemies) {
+    if (o === e || o.dead) continue;
+    const dd = dist(e.x, e.y, o.x, o.y);
+    if (dd < bd) { bd = dd; best = o; }
+  }
+  if (best) best.poison.push({ dps: stack.dps * 0.6, t: stack.t, spread: false });
+}
+
+function killEnemy(e) {
+  if (e.dead) return;
+  e.dead = true;
+  gold += e.reward;
+  addText('+' + e.reward, e.x, e.y - 20, '#ffd34d');
+  // Venom ter-upgrade: racun menyebar ke musuh di dekatnya saat musuh mati
+  for (const st of e.poison) {
+    if (!st.spread) continue;
+    for (const o of enemies) {
+      if (o === e || o.dead) continue;
+      if (dist(e.x, e.y, o.x, o.y) < 70) o.poison.push({ dps: st.dps * 0.7, t: st.t, spread: false });
+    }
+  }
+  sfx('kill');
+}
+
+function applyHit(e, dmg, elem, fx) {
+  if (e.dead) return;
+  const E = ENEMY[e.kind];
+  let d = dmg * (E.res[elem] !== undefined ? E.res[elem] : 1);
+
+  // Kombinasi elemen: dicek dari status musuh sebelum serangan ini
+  const slowed = e.slowT > 0 || e.frozenT > 0;
+  const frozen = e.frozenT > 0;
+  const poisoned = e.poison.length > 0;
+  let combo = null;
+  if (elem === 'fire' && slowed) { d *= 1.4; combo = 'Uap'; }
+  if (elem === 'light' && poisoned) {
+    d *= 1.3; combo = combo || 'Konduksi';
+    spreadPoisonFrom(e, e.poison[e.poison.length - 1]);
+  }
+  if (elem === 'fire' && poisoned) { d *= 1.25; combo = combo || 'Api Beracun'; if (!fx.burn) fx = Object.assign({}, fx, { burn: 2 }); }
+  if (elem === 'phys' && frozen) { d *= 1.5; combo = combo || 'Pecah Beku'; }
+
+  e.hp -= d;
+  e.flash = 0.12;
+
+  if (fx.slow) {
+    e.slowT = Math.max(e.slowT, fx.slowT || 2);
+    e.slowA = Math.max(e.slowA, fx.slow);
+  }
+  if (fx.freeze && Math.random() < fx.freeze) e.frozenT = Math.max(e.frozenT, 1.0);
+  if (fx.poison) {
+    e.poison.push({ dps: fx.poison, t: fx.poisonT || 3, spread: !!fx.spread });
+    if (e.poison.length > 8) e.poison.shift();
+  }
+  if (fx.burn) { e.burnT = Math.max(e.burnT, 2); e.burnDps = Math.max(e.burnDps, fx.burn); }
+
+  if (!simMode) {
+    fxs.push({ k: 'spark', x: e.x, y: e.y, t: 0, max: 0.2, color: ELEM[elem].col });
+    if (combo) addText(combo + '!', e.x, e.y - 30, ELEM[elem].col);
+    else addText(String(Math.round(d)), e.x, e.y - 22, '#fff');
+    sfx('hit');
+  }
+  if (e.hp <= 0) killEnemy(e);
+}
+
+function splashAt(x, y, r, dmg, elem, fx) {
+  if (!simMode) fxs.push({ k: 'boom', x, y, r, t: 0, max: 0.35 });
+  for (const e of enemies) {
+    if (!e.dead && dist(x, y, e.x, e.y) <= r) applyHit(e, dmg, elem, fx);
+  }
+}
+
+function pickTarget(t, s) {
+  let best = null, bd = -1;
+  for (const e of enemies) {
+    if (e.dead) continue;
+    if (dist(t.x, t.y, e.x, e.y) > s.range) continue;
+    if (e.d > bd) { bd = e.d; best = e; }
+  }
+  return best;
+}
+
+function fireTower(t, s, target) {
+  const base = TOWERS[t.type];
+  const ang = Math.atan2(target.y - t.y, target.x - t.x);
+  const fx = fxFrom(s);
+  t.recoil = 1;
+  t.aim = ang;
+
+  if (s.proj === 'instant') {
+    const hit = [target];
+    let cur = target;
+    for (let i = 0; i < s.chain; i++) {
+      let nxt = null, nd = 120;
+      for (const e of enemies) {
+        if (e.dead || hit.includes(e)) continue;
+        const dd = dist(cur.x, cur.y, e.x, e.y);
+        if (dd < nd) { nd = dd; nxt = e; }
+      }
+      if (!nxt) break;
+      hit.push(nxt); cur = nxt;
+    }
+    let px = t.x, py = t.y;
+    hit.forEach((e, i) => {
+      if (!simMode) fxs.push({ k: 'arc', x1: px, y1: py, x2: e.x, y2: e.y, t: 0, max: 0.22, color: base.color });
+      applyHit(e, s.dmg * Math.pow(0.85, i), 'light', fx);
+      px = e.x; py = e.y;
+    });
+    return;
+  }
+
+  if (s.proj === 'line' || s.shots > 1) {
+    const n = s.shots;
+    for (let i = 0; i < n; i++) {
+      const off = n > 1 ? (i - (n - 1) / 2) * (s.spreadA * 2 / (n - 1)) : 0;
+      const a = ang + off;
+      projs.push({
+        kind: 'line', x: t.x, y: t.y, vx: Math.cos(a) * s.speed, vy: Math.sin(a) * s.speed,
+        speed: s.speed, dmg: s.dmg, elem: s.elem, fx, pierce: s.pierce || 0,
+        range: s.range + 40, travel: 0, hit: new Set(), color: base.color, dead: false
+      });
+    }
+    return;
+  }
+
+  projs.push({
+    kind: 'homing', x: t.x, y: t.y, target, tx: target.x, ty: target.y, speed: s.speed,
+    dmg: s.dmg, elem: s.elem, fx, splash: s.splash || 0, color: base.color, dead: false
+  });
+}
+
+function updateEnemies(dt) {
+  for (const e of enemies) {
+    if (e.dead) continue;
+    e.flash = Math.max(0, e.flash - dt);
+    e.phase += dt;
+    if (e.slowT > 0) e.slowT -= dt; else e.slowA = 0;
+    if (e.frozenT > 0) e.frozenT -= dt;
+    if (e.burnT > 0) { e.burnT -= dt; e.hp -= e.burnDps * dt; }
+
+    // racun
+    let pd = 0;
+    for (const st of e.poison) { pd += st.dps; st.t -= dt; }
+    e.poison = e.poison.filter(st => st.t > 0);
+    if (pd > 0) e.hp -= pd * dt;
+    if (e.hp <= 0) { killEnemy(e); continue; }
+
+    // gerak
+    let mult = 1;
+    if (e.frozenT > 0) mult = 0;
+    else if (e.slowT > 0) mult = 1 - e.slowA;
+    e.d += e.spd * mult * dt;
+
+    if (e.d >= pathLen) {
+      e.dead = true;
+      const pen = ENEMY[e.kind].lives;
+      lives -= pen;
+      if (!simMode) addText('-' + pen + ' nyawa', 880, 60, '#ff6b6b');
+      if (lives <= 0) { gameOver(); return; }
+      continue;
+    }
+    const p = posAt(e.d);
+    e.x = p.x; e.y = p.y;
+  }
+  enemies = enemies.filter(e => !e.dead);
+}
+
+function updateTowers(dt) {
+  for (const t of towers) {
+    t.cool = (t.cool || 0) - dt;
+    t.recoil = Math.max(0, (t.recoil || 0) - dt * 6);
+    if (t.cool > 0) continue;
+    const s = stats(t);
+    const target = pickTarget(t, s);
+    if (!target) continue;
+    fireTower(t, s, target);
+    t.cool = s.cd;
+  }
+}
+
+function updateProjs(dt) {
+  for (const p of projs) {
+    if (p.dead) continue;
+    if (p.kind === 'homing') {
+      if (p.target && !p.target.dead) { p.tx = p.target.x; p.ty = p.target.y; }
+      const dx = p.tx - p.x, dy = p.ty - p.y, dl = Math.hypot(dx, dy);
+      const step = p.speed * dt;
+      if (dl <= step + 4) {
+        if (p.splash) splashAt(p.tx, p.ty, p.splash, p.dmg, p.elem, p.fx);
+        else if (p.target && !p.target.dead) applyHit(p.target, p.dmg, p.elem, p.fx);
+        p.dead = true;
+      } else {
+        p.x += dx / dl * step; p.y += dy / dl * step;
+      }
+    } else {
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      p.travel += p.speed * dt;
+      for (const e of enemies) {
+        if (e.dead || p.hit.has(e)) continue;
+        if (dist(p.x, p.y, e.x, e.y) < e.r + 4) {
+          p.hit.add(e);
+          applyHit(e, p.dmg, p.elem, p.fx);
+          if (p.pierce > 0) p.pierce--;
+          else { p.dead = true; break; }
+        }
+      }
+      if (p.travel > p.range || p.x < -30 || p.x > W + 30 || p.y < -30 || p.y > H + 30) p.dead = true;
+    }
+  }
+  projs = projs.filter(p => !p.dead);
+}
+
+function updateFx(dt) {
+  for (const f of fxs) f.t += dt;
+  fxs = fxs.filter(f => f.t < f.max);
+  for (const m of texts) m.t += dt;
+  texts = texts.filter(m => m.t < 1.1);
+}
+
+function update(dt) {
+  if (phase !== 'play') return;
+  time += dt;
+
+  spawnT += dt;
+  while (spawnQ.length && spawnQ[0].at <= spawnT) spawnEnemy(spawnQ.shift());
+
+  updateEnemies(dt);
+  if (phase !== 'play') return;
+  updateTowers(dt);
+  updateProjs(dt);
+  updateFx(dt);
+
+  if (waveActive && spawnQ.length === 0 && enemies.length === 0) {
+    waveActive = false;
+    const bonus = 25 + 8 * waveNo;
+    gold += bonus;
+    if (!simMode) addText('+' + bonus + ' bonus', 480, 260, '#ffd34d');
+    if (waveNo >= totalWaves) levelWon();
+    refreshUI();
+  }
+}
+
+function startWave() {
+  if (phase !== 'play' || waveActive || waveNo >= totalWaves) return;
+  waveNo++;
+  waveActive = true;
+  spawnQ = makeWave(waveNo);
+  spawnT = 0;
+  lastBuild = null;
+  sfx('wave');
+  refreshUI();
+}
+
+/* =====================================================================
+   BUILD / UPGRADE / SELL
+   ===================================================================== */
+
+function tryBuild(type, spot) {
+  if (spot === null || spot === undefined) return false;
+  if (towers.some(t => t.spot === spot)) return false;
+  const cost = TOWERS[type].cost;
+  if (gold < cost) { sfx('err'); if (!simMode) addText('Gold kurang', level.spots[spot][0], level.spots[spot][1] - 30, '#ff6b6b'); return false; }
+  gold -= cost;
+  const [x, y] = level.spots[spot];
+  const t = { type, lvl: 0, x, y, spot, cool: 0, recoil: 0 };
+  towers.push(t);
+  lastBuild = { tower: t, cost };
+  sfx('build');
+  if (!simMode) addText('-' + cost, x, y - 34, '#ffd34d');
+  return true;
+}
+
+function tryUpgrade(t) {
+  if (!t || t.lvl >= 3) return false;
+  const cost = TOWERS[t.type].upg[t.lvl].cost;
+  if (gold < cost) { sfx('err'); return false; }
+  gold -= cost;
+  t.lvl++;
+  if (lastBuild && lastBuild.tower === t) lastBuild = null;
+  sfx('upgrade');
+  if (!simMode) addText('Upgrade!', t.x, t.y - 40, '#7fffd4');
+  return true;
+}
+
+function sellTower(t) {
+  if (!t) return;
+  const v = sellValue(t);
+  gold += v;
+  towers = towers.filter(x => x !== t);
+  if (selTower === t) selTower = null;
+  if (lastBuild && lastBuild.tower === t) lastBuild = null;
+  sfx('sell');
+  if (!simMode) addText('+' + v, t.x, t.y - 34, '#ffd34d');
+  refreshUI();
+}
+
+function undoBuild() {
+  if (!lastBuild || waveActive) { sfx('err'); return; }
+  const t = lastBuild.tower;
+  gold += lastBuild.cost;
+  towers = towers.filter(x => x !== t);
+  if (selTower === t) selTower = null;
+  lastBuild = null;
+  sfx('undo');
+  refreshUI();
+}
+
+/* =====================================================================
+   PHASE / OVERLAY / PROGRESS
+   ===================================================================== */
+
+function loadProgress() {
+  try {
+    const s = JSON.parse(localStorage.getItem('td_progress') || 'null');
+    if (s && typeof s.unlocked === 'number') progress = Object.assign(progress, s);
+  } catch (e) { /* abaikan */ }
+}
+function saveProgress() {
+  try { localStorage.setItem('td_progress', JSON.stringify(progress)); } catch (e) { /* abaikan */ }
+}
+
+function loadLevel(idx, dk) {
+  levelIdx = idx;
+  level = LEVELS[idx];
+  diffKey = dk || diffKey;
+  buildPath(level.path);
+  makeBackground();
+  totalWaves = level.waves;
+  const startGold = Math.round((160 + 12 * idx) * DIFF[diffKey].gold);
+  gold = startGold;
+  lives = level.lives + DIFF[diffKey].lives;
+  waveNo = 0;
+  towers = []; enemies = []; projs = []; fxs = []; texts = [];
+  spawnQ = []; spawnT = 0; waveActive = false;
+  buildSel = null; selTower = null; lastBuild = null;
+  speed = 1;
+  phase = 'play';
+  refreshUI();
+}
+
+function makeBackground() {
+  bgCanvas = document.createElement('canvas');
+  bgCanvas.width = W; bgCanvas.height = H;
+  const g = bgCanvas.getContext('2d');
+  g.fillStyle = level.bg;
+  g.fillRect(0, 0, W, H);
+  // bintik dekorasi (acak tapi stabil per level)
+  let seed = levelIdx * 977 + 13;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  g.fillStyle = 'rgba(0,0,0,0.06)';
+  for (let i = 0; i < 260; i++) g.fillRect(rnd() * W, rnd() * H, 3 + rnd() * 6, 3 + rnd() * 6);
+  // jalur
+  const pts = level.path;
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 56;
+  g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke();
+  g.strokeStyle = level.pc; g.lineWidth = 44;
+  g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = 6;
+  g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke();
+}
+
+function gameOver() {
+  phase = 'over';
+  sfx('lose');
+  showOverlay('Kalah', 'Nyawa habis. Coba lagi dengan susunan tower yang berbeda.', [
+    { label: 'Ulangi level', fn: () => { hideOverlay(); loadLevel(levelIdx); } },
+    { label: 'Menu', fn: () => showStart() }
+  ]);
+  refreshUI();
+}
+
+function levelWon() {
+  sfx('win');
+  if (simMode) { phase = 'won'; return; }
+  if (levelIdx + 1 > progress.unlocked) progress.unlocked = Math.min(LEVELS.length - 1, levelIdx + 1);
+  saveProgress();
+  if (levelIdx + 1 >= LEVELS.length) {
+    phase = 'gameWon';
+    if (window.amajing) amajing.skor(LEVELS.length, 'Tamat: ' + LEVELS.length + ' level');
+    showOverlay('Tamat!', 'Semua 10 level selesai. Terima kasih sudah bermain.', [
+      { label: 'Menu', fn: () => showStart() }
+    ]);
+  } else {
+    phase = 'won';
+    if (window.amajing) amajing.skor(levelIdx + 1, 'Selesai ' + (levelIdx + 1) + ' level');
+    showOverlay('Level ' + (levelIdx + 1) + ' selesai', 'Bagus! Level berikutnya menunggu.', [
+      { label: 'Lanjut ke level ' + (levelIdx + 2), fn: () => { hideOverlay(); loadLevel(levelIdx + 1); } },
+      { label: 'Menu', fn: () => showStart() }
+    ]);
+  }
+  refreshUI();
+}
+
+function showOverlay(title, text, buttons) {
+  if (simMode) return;
+  document.getElementById('ovT').textContent = title;
+  document.getElementById('ovP').textContent = text;
+  document.getElementById('ovX').innerHTML = '';
+  const box = document.getElementById('ovB');
+  box.innerHTML = '';
+  for (const b of buttons) {
+    const el = document.createElement('button');
+    el.textContent = b.label;
+    el.onclick = b.fn;
+    box.appendChild(el);
+  }
+  document.getElementById('overlay').style.display = 'flex';
+}
+function hideOverlay() { document.getElementById('overlay').style.display = 'none'; }
+
+function showStart() {
+  phase = 'menu';
+  document.getElementById('ovT').textContent = 'Tower Defense';
+  document.getElementById('ovP').textContent = 'Pilih level dan tingkat kesulitan.';
+  const x = document.getElementById('ovX');
+  x.innerHTML = '';
+  const sel = document.createElement('select');
+  for (let i = 0; i <= progress.unlocked && i < LEVELS.length; i++) {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = 'Level ' + (i + 1) + ' - ' + LEVELS[i].name;
+    sel.appendChild(o);
+  }
+  sel.value = progress.unlocked;
+  x.appendChild(sel);
+  const opt = document.createElement('div');
+  opt.className = 'opt';
+  for (const k of Object.keys(DIFF)) {
+    const lab = document.createElement('label');
+    const r = document.createElement('input');
+    r.type = 'radio'; r.name = 'diff'; r.value = k; r.checked = k === (progress.diff || 'normal');
+    lab.appendChild(r);
+    lab.appendChild(document.createTextNode(DIFF[k].name));
+    opt.appendChild(lab);
+  }
+  x.appendChild(opt);
+  const box = document.getElementById('ovB');
+  box.innerHTML = '';
+  const btn = document.createElement('button');
+  btn.textContent = 'Mulai';
+  btn.onclick = () => {
+    const dk = (document.querySelector('input[name=diff]:checked') || { value: 'normal' }).value;
+    progress.diff = dk; saveProgress();
+    hideOverlay();
+    loadLevel(parseInt(sel.value, 10), dk);
+  };
+  box.appendChild(btn);
+  document.getElementById('overlay').style.display = 'flex';
+  refreshUI();
+}
+
+/* =====================================================================
+   UI
+   ===================================================================== */
+
+function buildTowerButtons() {
+  const box = document.getElementById('towerBtns');
+  box.innerHTML = '';
+  TOWER_KEYS.forEach((k, i) => {
+    const t = TOWERS[k];
+    const b = document.createElement('button');
+    b.className = 'tbtn';
+    b.dataset.key = k;
+    b.innerHTML = '<span><span class="tkey">' + (i + 1) + '</span><b>' + t.name + '</b> <span class="badge">' + ELEM[t.elem].name + '</span><small>' + t.desc + '</small></span><b style="color:#ffd34d">' + t.cost + '</b>';
+    b.onclick = () => selectBuild(k);
+    box.appendChild(b);
+  });
+}
+
+function selectBuild(k) {
+  buildSel = (buildSel === k) ? null : k;
+  selTower = null;
+  refreshUI();
+}
+
+function refreshUI() {
+  document.querySelectorAll('.tbtn').forEach(b => {
+    const k = b.dataset.key;
+    b.classList.toggle('sel', buildSel === k);
+    b.classList.toggle('poor', gold < TOWERS[k].cost);
+  });
+
+  document.getElementById('hLevel').textContent = level ? levelIdx + 1 : '-';
+  document.getElementById('hName').textContent = level ? level.name : '';
+  document.getElementById('hMax').textContent = LEVELS.length;
+  document.getElementById('hGold').textContent = gold;
+  document.getElementById('hLives').textContent = lives;
+  document.getElementById('hWave').textContent = waveNo;
+  document.getElementById('hWaves').textContent = totalWaves;
+  document.getElementById('hDiff').textContent = diffKey ? DIFF[diffKey].name : '';
+  document.getElementById('btnPause').textContent = phase === 'paused' ? 'Lanjut (Spasi)' : 'Pause (Spasi)';
+  document.getElementById('btnSpeed').textContent = 'x' + speed;
+  document.getElementById('btnSound').textContent = 'Suara: ' + (muted ? 'off' : 'on');
+
+  const info = document.getElementById('info');
+  const bUpg = document.getElementById('btnUpg');
+  const bSell = document.getElementById('btnSell');
+  const bUndo = document.getElementById('btnUndo');
+  const bStart = document.getElementById('btnStart');
+
+  if (selTower) {
+    const t = selTower;
+    const B = TOWERS[t.type];
+    const s = stats(t);
+    let html = '<b style="color:' + B.color + '">' + B.name + '</b> - Level ' + t.lvl + '/3 - ' + ELEM[B.elem].name + '<br>'
+      + 'Damage: ' + Math.round(s.dmg) + ' | Tembak tiap: ' + s.cd.toFixed(2) + ' dtk<br>'
+      + 'Jangkauan: ' + s.range + (s.shots > 1 ? ' | Peluru: ' + s.shots : '')
+      + (s.splash ? '<br>Ledakan: ' + s.splash : '')
+      + (s.chain ? '<br>Rantai: ' + s.chain + ' musuh' : '')
+      + (s.slow ? '<br>Melambat: ' + Math.round(s.slow * 100) + '%' + (s.freeze ? ', beku ' + Math.round(s.freeze * 100) + '%' : '') : '')
+      + (s.poison ? '<br>Racun: ' + s.poison + '/dtk' + (s.spread ? ' (menyebar)' : '') : '')
+      + (s.pierce ? '<br>Tembus: ' + s.pierce : '')
+      + (s.burn ? '<br>Terbakar: ' + s.burn + '/dtk' : '');
+    if (t.lvl < 3) {
+      const u = B.upg[t.lvl];
+      const changes = Object.keys(u).filter(k => k !== 'cost').map(k => k + ' -> ' + u[k]).join(', ');
+      html += '<br><br>Upgrade berikutnya: <b>' + u.cost + ' gold</b><br><span style="color:#aac">' + changes + '</span>';
+    } else html += '<br><br><b>Level maksimal</b>';
+    html += '<br>Jual: ' + sellValue(t) + ' gold (50%)';
+    info.innerHTML = html;
+    bUpg.disabled = t.lvl >= 3 || gold < B.upg[t.lvl].cost || phase === 'menu';
+    bUpg.textContent = t.lvl >= 3 ? 'Max' : 'Upgrade (' + B.upg[t.lvl].cost + ')';
+    bSell.disabled = false;
+    bSell.textContent = 'Jual (' + sellValue(t) + ')';
+  } else {
+    if (buildSel) {
+      const B = TOWERS[buildSel];
+      info.innerHTML = '<b style="color:' + B.color + '">' + B.name + '</b> (' + B.cost + ' gold) - ' + ELEM[B.elem].name + '<br>' + B.desc
+        + '<br><br>Klik titik kosong untuk membangun.';
+    } else {
+      info.innerHTML = 'Pilih tower untuk dibangun, lalu klik titik kosong di peta.<br><br>'
+        + '<span style="color:#aac">Kombinasi elemen:</span><br>' + COMBO_INFO.join('<br>');
+    }
+    bUpg.disabled = true; bUpg.textContent = 'Upgrade (U)';
+    bSell.disabled = true; bSell.textContent = 'Jual 50% (X)';
+  }
+
+  bUndo.disabled = !lastBuild || waveActive || phase === 'menu';
+  bStart.disabled = waveActive || waveNo >= totalWaves || phase !== 'play';
+  bStart.textContent = waveActive ? 'Gelombang berjalan...' : (waveNo >= totalWaves ? 'Semua gelombang selesai' : 'Mulai Gelombang (Enter)');
+
+  const next = waveNo + 1;
+  document.getElementById('preview').innerHTML = level && next <= totalWaves && phase !== 'menu'
+    ? 'Gelombang ' + next + '/' + totalWaves + ': ' + waveSummary(next)
+    : '';
+}
+
+/* =====================================================================
+   DRAW
+   ===================================================================== */
+
+function drawTowerSprite(t) {
+  const S = 112;
+  const img = SPR.tower[t.type][t.lvl];
+  const bob = t.recoil ? t.recoil * 3 : 0;
+  if (img && img.ok) {
+    ctx.drawImage(img, t.x - S / 2, t.y - 0.742 * S + bob, S, S);
+  } else {
+    const B = TOWERS[t.type];
+    ctx.beginPath(); ctx.arc(t.x, t.y - 14 + bob, 14 + t.lvl * 2, 0, Math.PI * 2);
+    ctx.fillStyle = B.color; ctx.fill(); ctx.strokeStyle = '#222'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  // indikator level
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.arc(t.x - 8 + i * 8, t.y + 10, 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = i < t.lvl ? '#ffd34d' : 'rgba(0,0,0,.45)';
+    ctx.fill();
+  }
+}
+
+function drawEnemy(e) {
+  const img = SPR.enemy[e.kind];
+  const size = { grunt: 40, runner: 40, tank: 48, boss: 66 }[e.kind];
+  const bob = Math.sin(e.phase * 10) * 2;
+  const cx = e.x, cy = e.y - 6 + bob;
+  // bayangan
+  ctx.beginPath(); ctx.ellipse(e.x, e.y + 8, e.r * 0.9, e.r * 0.4, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fill();
+  if (img && img.ok) {
+    ctx.drawImage(img, cx - size / 2, cy - size / 2, size, size);
+  } else {
+    ctx.beginPath(); ctx.arc(cx, cy, e.r, 0, Math.PI * 2);
+    ctx.fillStyle = e.kind === 'boss' ? '#b00020' : '#e35d5d'; ctx.fill();
+  }
+  if (e.flash > 0) {
+    ctx.beginPath(); ctx.arc(cx, cy, e.r * 0.9, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,' + (e.flash * 4) + ')'; ctx.fill();
+  }
+  // status
+  if (e.frozenT > 0) { ctx.beginPath(); ctx.arc(cx, cy, e.r + 3, 0, Math.PI * 2); ctx.strokeStyle = '#e8fbff'; ctx.lineWidth = 3; ctx.stroke(); }
+  else if (e.slowT > 0) { ctx.beginPath(); ctx.arc(cx, cy, e.r + 3, 0, Math.PI * 2); ctx.strokeStyle = '#7fd8ff'; ctx.lineWidth = 2; ctx.stroke(); }
+  if (e.poison.length) { ctx.beginPath(); ctx.arc(cx, cy, e.r + 6, 0, Math.PI * 2); ctx.strokeStyle = '#8dff4d'; ctx.lineWidth = 2; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]); }
+  // hp bar
+  const w = Math.max(26, e.r * 2);
+  const top = cy - size / 2 - 6;
+  ctx.fillStyle = '#300'; ctx.fillRect(e.x - w / 2, top, w, 4);
+  ctx.fillStyle = e.hp / e.maxHp > 0.5 ? '#6f6' : e.hp / e.maxHp > 0.25 ? '#fc3' : '#f54';
+  ctx.fillRect(e.x - w / 2, top, w * Math.max(0, e.hp / e.maxHp), 4);
+}
+
+function drawProj(p) {
+  if (p.kind === 'homing') {
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.splash ? 5 : 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = p.color; ctx.fill();
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 1; ctx.stroke();
+  } else {
+    const L = 10;
+    const dl = Math.hypot(p.vx, p.vy) || 1;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x - p.vx / dl * L, p.y - p.vy / dl * L);
+    ctx.strokeStyle = p.color; ctx.lineWidth = 3; ctx.stroke();
+  }
+}
+
+function drawFx() {
+  for (const f of fxs) {
+    const k = f.t / f.max;
+    if (f.k === 'boom') {
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (0.3 + 0.7 * k), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,140,40,' + (0.45 * (1 - k)) + ')'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,220,120,' + (1 - k) + ')'; ctx.lineWidth = 3; ctx.stroke();
+    } else if (f.k === 'arc') {
+      ctx.globalAlpha = 1 - k;
+      ctx.strokeStyle = f.color; ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(f.x1, f.y1);
+      const n = 5;
+      for (let i = 1; i < n; i++) {
+        const u = i / n;
+        const jx = (Math.sin(i * 7.3 + f.t * 90) * 6);
+        const jy = (Math.cos(i * 5.1 + f.t * 80) * 6);
+        ctx.lineTo(f.x1 + (f.x2 - f.x1) * u + jx, f.y1 + (f.y2 - f.y1) * u + jy);
+      }
+      ctx.lineTo(f.x2, f.y2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    } else if (f.k === 'spark') {
+      ctx.beginPath(); ctx.arc(f.x, f.y, 4 + k * 8, 0, Math.PI * 2);
+      ctx.strokeStyle = f.color; ctx.globalAlpha = 1 - k; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+  }
+}
+
+function draw() {
+  if (bgCanvas) ctx.drawImage(bgCanvas, 0, 0);
+  else { ctx.fillStyle = '#3c6b3a'; ctx.fillRect(0, 0, W, H); }
+
+  // titik bangun
+  if (level) {
+    level.spots.forEach(([x, y], i) => {
+      if (towers.some(t => t.spot === i)) return;
+      const hover = hoverSpot === i && buildSel;
+      ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2);
+      ctx.fillStyle = hover ? 'rgba(255,211,77,.5)' : 'rgba(255,255,255,.16)';
+      ctx.fill();
+      ctx.strokeStyle = hover ? '#ffd34d' : 'rgba(255,255,255,.55)';
+      ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([]);
+    });
+  }
+
+  // jangkauan (preview bangun / tower terpilih)
+  if (buildSel && hoverSpot !== null && level && !towers.some(t => t.spot === hoverSpot)) {
+    const [x, y] = level.spots[hoverSpot];
+    ctx.beginPath(); ctx.arc(x, y, TOWERS[buildSel].range, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,.1)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  if (selTower) {
+    const s = stats(selTower);
+    ctx.beginPath(); ctx.arc(selTower.x, selTower.y, s.range, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+
+  for (const t of towers) drawTowerSprite(t);
+  for (const p of projs) drawProj(p);
+  for (const e of enemies) if (!e.dead) drawEnemy(e);
+  drawFx();
+
+  ctx.font = 'bold 14px Segoe UI, Arial';
+  ctx.textAlign = 'center';
+  for (const m of texts) {
+    ctx.globalAlpha = Math.max(0, 1 - m.t / 1.1);
+    ctx.fillStyle = m.color;
+    ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 3;
+    ctx.strokeText(m.s, m.x, m.y - m.t * 28);
+    ctx.fillText(m.s, m.x, m.y - m.t * 28);
+  }
+  ctx.globalAlpha = 1;
+
+  if (phase === 'paused') {
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 40px Segoe UI, Arial'; ctx.textAlign = 'center';
+    ctx.fillText('PAUSE', W / 2, H / 2);
+  }
+}
+
+/* =====================================================================
+   INPUT
+   ===================================================================== */
+
+function canvasPos(ev) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (ev.clientX - r.left) * W / r.width, y: (ev.clientY - r.top) * H / r.height };
+}
+function spotAt(x, y) {
+  if (!level) return null;
+  for (let i = 0; i < level.spots.length; i++) if (dist(x, y, level.spots[i][0], level.spots[i][1]) < 24) return i;
+  return null;
+}
+function towerAt(x, y) {
+  for (const t of towers) if (dist(x, y, t.x, t.y) < 26) return t;
+  return null;
+}
+
+canvas.addEventListener('mousemove', ev => {
+  const p = canvasPos(ev);
+  hoverSpot = spotAt(p.x, p.y);
+});
+canvas.addEventListener('mouseleave', () => { hoverSpot = null; });
+
+canvas.addEventListener('click', ev => {
+  if (phase === 'menu' || phase === 'over' || phase === 'won' || phase === 'gameWon') return;
+  const p = canvasPos(ev);
+  const t = towerAt(p.x, p.y);
+  if (t) { selTower = t; buildSel = null; refreshUI(); return; }
+  const s = spotAt(p.x, p.y);
+  if (s !== null && buildSel) {
+    tryBuild(buildSel, s);
+    refreshUI();
+    return;
+  }
+  selTower = null;
+  refreshUI();
+});
+
+document.getElementById('btnStart').onclick = startWave;
+document.getElementById('btnUpg').onclick = () => { if (tryUpgrade(selTower)) refreshUI(); };
+document.getElementById('btnSell').onclick = () => sellTower(selTower);
+document.getElementById('btnUndo').onclick = undoBuild;
+document.getElementById('btnPause').onclick = togglePause;
+document.getElementById('btnSpeed').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 3 : 1; refreshUI(); };
+document.getElementById('btnSound').onclick = () => { muted = !muted; refreshUI(); };
+document.getElementById('btnMenu').onclick = () => { if (phase === 'play' || phase === 'paused') phase = 'paused'; showStart(); };
+
+function togglePause() {
+  if (phase === 'play') phase = 'paused';
+  else if (phase === 'paused') phase = 'play';
+  refreshUI();
+}
+
+document.addEventListener('keydown', ev => {
+  if (document.getElementById('overlay').style.display === 'flex') return;
+  if (ev.key === ' ') { ev.preventDefault(); togglePause(); return; }
+  if (ev.key === 'Enter') { startWave(); return; }
+  if (ev.key === 'Escape') { buildSel = null; selTower = null; refreshUI(); return; }
+  if (ev.key === 'u' || ev.key === 'U') { if (tryUpgrade(selTower)) refreshUI(); return; }
+  if (ev.key === 'x' || ev.key === 'X') { sellTower(selTower); return; }
+  if (ev.key === 'z' || ev.key === 'Z') { undoBuild(); return; }
+  const n = parseInt(ev.key, 10);
+  if (n >= 1 && n <= TOWER_KEYS.length) selectBuild(TOWER_KEYS[n - 1]);
+});
+
+/* =====================================================================
+   SIMULASI BALANCING (untuk uji otomatis, tidak mengubah tampilan)
+   ===================================================================== */
+
+function simRun(idx, dk) {
+  simMode = true;
+  loadLevel(idx, dk);
+  const order = ['arrow', 'rapid', 'frost', 'bolt', 'venom', 'spread', 'bomb', 'sniper'];
+  const target = Math.min(level.spots.length, 6 + Math.floor(idx / 2));
+  let t = 0, dt = 1 / 30, lastAct = -9, lastWave = -9, nextType = 0, guard = 0;
+  const log = [];
+  while (phase === 'play' && guard++ < 40000) {
+    t += dt;
+    if (!waveActive && waveNo < totalWaves && t - lastWave > 3) { startWave(); lastWave = t; log.push('w' + waveNo + ' nyawa=' + lives + ' gold=' + Math.round(gold) + ' tw=' + towers.length); }
+    if (t - lastAct >= 0.5) {
+      lastAct = t;
+      if (towers.length < target) {
+        const type = order[nextType % order.length];
+        // bot memilih titik dengan cakupan jalur terbanyak (sebanding dengan pemain yang cukup baik)
+        const cover = (i) => {
+          const [sx, sy] = level.spots[i];
+          let c = 0;
+          for (const s of segs) {
+            const n = Math.ceil(s.len / 8);
+            for (let k = 0; k <= n; k++) {
+              const x = s.x1 + (s.x2 - s.x1) * k / n, y = s.y1 + (s.y2 - s.y1) * k / n;
+              if (dist(sx, sy, x, y) <= 130) c++;
+            }
+          }
+          return c;
+        };
+        let free = -1, bestCov = -1;
+        level.spots.forEach((_, i) => {
+          if (towers.some(tw => tw.spot === i)) return;
+          const c = cover(i);
+          if (c > bestCov) { bestCov = c; free = i; }
+        });
+        if (free >= 0 && gold >= TOWERS[type].cost) { tryBuild(type, free); nextType++; }
+      } else {
+        // upgrade tower termurah dulu
+        let best = null, bc = Infinity;
+        for (const tw of towers) {
+          if (tw.lvl >= 3) continue;
+          const c = TOWERS[tw.type].upg[tw.lvl].cost;
+          if (c < bc) { bc = c; best = tw; }
+        }
+        if (best && gold >= bc) tryUpgrade(best);
+      }
+    }
+    update(dt);
+  }
+  const res = {
+    lvl: idx + 1, diff: dk,
+    hasil: phase === 'won' ? 'MENANG' : phase === 'over' ? 'KALAH' : 'TIDAK SELESAI',
+    nyawaSisa: lives, wave: waveNo + '/' + totalWaves, tower: towers.length, detik: Math.round(t),
+    log: log.join(' | '),
+    list: towers.map(tw => tw.type + tw.lvl + '@' + tw.spot).join(' ')
+  };
+  simMode = false;
+  return res;
+}
+
+/* =====================================================================
+   START
+   ===================================================================== */
+
+loadSprites();
+loadProgress();
+buildTowerButtons();
+buildPath(LEVELS[0].path);
+refreshUI();
+showStart();
+
+let last = performance.now();
+let lastUI = 0;
+let frames = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  frames++;
+  for (let i = 0; i < speed; i++) update(Math.min(dt, 1 / 30));
+  draw();
+  if (now - lastUI > 200) { lastUI = now; refreshUI(); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+window.TD = {
+  simRun,
+  get phase() { return phase; },
+  get gold() { return gold; },
+  get lives() { return lives; },
+  get progress() { return progress; },
+  redraw() { draw(); return true; },
+  step(sec) { // uji: jalankan logika game tanpa menunggu frame browser
+    for (let i = 0; i < Math.round(sec * 30); i++) update(1 / 30);
+    refreshUI();
+    return { gold, lives, enemies: enemies.length, left: spawnQ.length, wave: waveNo, phase };
+  },
+  get frames() { return frames; },
+  get enemies() { return enemies.length; },
+  get spawnLeft() { return spawnQ.length; },
+  get waveActive() { return waveActive; },
+  LEVELS, TOWERS,
+  spotDistances(idx) {
+    buildPath(LEVELS[idx].path);
+    const r = LEVELS[idx].spots.map(([x, y]) => Math.round(distToPath(x, y)));
+    buildPath(LEVELS[levelIdx > -1 ? levelIdx : 0].path);
+    return r;
+  }
+};
+
+})();
+</script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>
+<!-- Amajing Portal: catat waktu main, rekor, koin. Hanya aktif di situs yang punya folder portal. -->
+<script>window.AMJ_GAME='towerdefense';if(location.protocol.indexOf('http')===0&&location.pathname.split('/').length>2)(function(d){var s=d.createElement('script');s.async=true;s.src='../5bip-xdq3-ghj1/sdk.js?h='+Math.floor(Date.now()/864e5);d.head.appendChild(s)})(document)</script>
+</body>
+</html>
