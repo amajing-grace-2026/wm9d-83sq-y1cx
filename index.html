@@ -381,6 +381,7 @@ const SFX = {
   wave:    [220, 440, 0.35, 'sawtooth'],
   lose:    [200, 60, 0.6, 'sawtooth'],
   win:     [500, 1000, 0.5, 'triangle'],
+  shoot:   [900, 600, 0.04, 'triangle'],
   err:     [180, 120, 0.1, 'square']
 };
 function sfx(name) {
@@ -422,6 +423,7 @@ let selTower = null;           // tower yang dipilih di peta
 let hoverSpot = null;
 let lastBuild = null;          // { tower, cost } untuk tombol Batal bangun
 let segs = [], pathLen = 0;
+let waveTotal = 0, corpses = [], parts = [], lastShot = 0, banner = null;
 let bgCanvas = null;
 let time = 0;
 
@@ -562,6 +564,10 @@ function killEnemy(e) {
     }
   }
   sfx('kill');
+  if (!simMode) {
+    corpses.push({ kind: e.kind, x: e.x, y: e.y, t: 0, max: 0.55, spin: (Math.random() - 0.5) * 3 });
+    spawnParts(e.x, e.y - 6, 18, [ENEMY_COL[e.kind], '#ffd34d', '#ffffff'], 260, 0.6);
+  }
 }
 
 function applyHit(e, dmg, elem, fx) {
@@ -584,6 +590,7 @@ function applyHit(e, dmg, elem, fx) {
 
   e.hp -= d;
   e.flash = 0.12;
+  e.hitT = 0.28;
 
   if (fx.slow) {
     e.slowT = Math.max(e.slowT, fx.slowT || 2);
@@ -598,6 +605,7 @@ function applyHit(e, dmg, elem, fx) {
 
   if (!simMode) {
     fxs.push({ k: 'spark', x: e.x, y: e.y, t: 0, max: 0.2, color: ELEM[elem].col });
+    spawnParts(e.x, e.y - 4, 7, [ELEM[elem].col, '#ffffff'], 200, 0.4);
     if (combo) addText(combo + '!', e.x, e.y - 30, ELEM[elem].col);
     else addText(String(Math.round(d)), e.x, e.y - 22, '#fff');
     sfx('hit');
@@ -627,6 +635,7 @@ function fireTower(t, s, target) {
   const ang = Math.atan2(target.y - t.y, target.x - t.x);
   const fx = fxFrom(s);
   t.recoil = 1;
+  t.flash = 0.14;
   t.aim = ang;
 
   if (s.proj === 'instant') {
@@ -675,6 +684,7 @@ function updateEnemies(dt) {
   for (const e of enemies) {
     if (e.dead) continue;
     e.flash = Math.max(0, e.flash - dt);
+    e.hitT = Math.max(0, (e.hitT || 0) - dt);
     e.phase += dt;
     if (e.slowT > 0) e.slowT -= dt; else e.slowA = 0;
     if (e.frozenT > 0) e.frozenT -= dt;
@@ -711,16 +721,23 @@ function updateTowers(dt) {
   for (const t of towers) {
     t.cool = (t.cool || 0) - dt;
     t.recoil = Math.max(0, (t.recoil || 0) - dt * 6);
+    t.flash = Math.max(0, (t.flash || 0) - dt);
     if (t.cool > 0) continue;
     const s = stats(t);
     const target = pickTarget(t, s);
     if (!target) continue;
     fireTower(t, s, target);
+    if (!simMode && time - lastShot > 0.08) { lastShot = time; sfx('shoot'); }
     t.cool = s.cd;
   }
 }
 
 function updateProjs(dt) {
+  for (const p of projs) {
+    p.trail = p.trail || [];
+    p.trail.push(p.x, p.y);
+    if (p.trail.length > 16) p.trail.splice(0, 2);
+  }
   for (const p of projs) {
     if (p.dead) continue;
     if (p.kind === 'homing') {
@@ -756,6 +773,7 @@ function updateFx(dt) {
   for (const f of fxs) f.t += dt;
   fxs = fxs.filter(f => f.t < f.max);
   for (const m of texts) m.t += dt;
+  updateEffects(dt);
   texts = texts.filter(m => m.t < 1.1);
 }
 
@@ -787,6 +805,8 @@ function startWave() {
   waveNo++;
   waveActive = true;
   spawnQ = makeWave(waveNo);
+  waveTotal = spawnQ.length;
+  if (spawnQ.some(s => s.kind === 'boss')) banner = { s: 'BOSS DATANG!', t: 0, max: 2.6 };
   spawnT = 0;
   lastBuild = null;
   sfx('wave');
@@ -872,7 +892,7 @@ function loadLevel(idx, dk) {
   gold = startGold;
   lives = level.lives + DIFF[diffKey].lives;
   waveNo = 0;
-  towers = []; enemies = []; projs = []; fxs = []; texts = [];
+  towers = []; enemies = []; projs = []; fxs = []; texts = []; corpses = []; parts = [];
   spawnQ = []; spawnT = 0; waveActive = false;
   buildSel = null; selTower = null; lastBuild = null;
   speed = 1;
@@ -1092,11 +1112,14 @@ function refreshUI() {
    ===================================================================== */
 
 function drawTowerSprite(t) {
-  const S = 112;
+  const S = 132;
   const img = SPR.tower[t.type][t.lvl];
   const bob = t.recoil ? t.recoil * 3 : 0;
   if (img && img.ok) {
-    ctx.drawImage(img, t.x - S / 2, t.y - 0.742 * S + bob, S, S);
+    // napas pelan saat diam, sedikit membesar saat menembak
+    const br = 1 + 0.02 * Math.sin(time * 2.4 + t.x * 0.1) + (t.flash > 0 ? 0.04 : 0);
+    const SS = S * br;
+    ctx.drawImage(img, t.x - SS / 2, t.y - 0.742 * SS + bob, SS, SS);
   } else {
     const B = TOWERS[t.type];
     ctx.beginPath(); ctx.arc(t.x, t.y - 14 + bob, 14 + t.lvl * 2, 0, Math.PI * 2);
@@ -1113,14 +1136,18 @@ function drawTowerSprite(t) {
 
 function drawEnemy(e) {
   const img = SPR.enemy[e.kind];
-  const size = { grunt: 40, runner: 40, tank: 48, boss: 66 }[e.kind];
+  const size = ENEMY_SIZE[e.kind];
   const bob = Math.sin(e.phase * 10) * 2;
   const cx = e.x, cy = e.y - 6 + bob;
   // bayangan
   ctx.beginPath(); ctx.ellipse(e.x, e.y + 8, e.r * 0.9, e.r * 0.4, 0, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fill();
   if (img && img.ok) {
-    ctx.drawImage(img, cx - size / 2, cy - size / 2, size, size);
+    // musuh kena peluru: bergetar, menggembung ke samping, lalu kembali
+    const k = e.hitT > 0 ? e.hitT / 0.28 : 0;
+    const jx = (Math.random() - 0.5) * 5 * k;
+    const sw = size * (1 + 0.25 * k), sh = size * (1 - 0.2 * k);
+    ctx.drawImage(img, cx - sw / 2 + jx, cy - sh / 2, sw, sh);
   } else {
     ctx.beginPath(); ctx.arc(cx, cy, e.r, 0, Math.PI * 2);
     ctx.fillStyle = e.kind === 'boss' ? '#b00020' : '#e35d5d'; ctx.fill();
@@ -1154,6 +1181,156 @@ function drawProj(p) {
     ctx.lineTo(p.x - p.vx / dl * L, p.y - p.vy / dl * L);
     ctx.strokeStyle = p.color; ctx.lineWidth = 3; ctx.stroke();
   }
+}
+
+/* ---------- efek: partikel, musuh mati, jejak peluru, kilatan moncong ---------- */
+const ENEMY_COL = { grunt: '#ff5a4d', runner: '#b5ff40', tank: '#9a4dff', boss: '#ff3d8b' };
+const ENEMY_SIZE = { grunt: 56, runner: 56, tank: 64, boss: 84 };
+
+function spawnParts(x, y, n, cols, speed, life) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = speed * (0.4 + Math.random() * 0.8);
+    parts.push({
+      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - speed * 0.3,
+      life, max: life, col: cols[(Math.random() * cols.length) | 0], r: 1.5 + Math.random() * 3
+    });
+  }
+}
+
+function updateEffects(dt) {
+  for (const p of parts) {
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.vx *= Math.max(0, 1 - 2.5 * dt);
+    p.vy += 380 * dt;
+    p.life -= dt;
+  }
+  parts = parts.filter(p => p.life > 0);
+  for (const c of corpses) c.t += dt;
+  corpses = corpses.filter(c => c.t < c.max);
+  if (banner) { banner.t += dt; if (banner.t >= banner.max) banner = null; }
+}
+
+function drawParts() {
+  for (const p of parts) {
+    const k = Math.max(0, p.life / p.max);
+    ctx.globalAlpha = k;
+    ctx.fillStyle = p.col;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (0.4 + k), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// musuh yang mati: membesar, berputar, memudar, dengan cincin kejut
+function drawCorpses() {
+  for (const c of corpses) {
+    const k = c.t / c.max;
+    const img = SPR.enemy[c.kind];
+    const size = ENEMY_SIZE[c.kind];
+    const sc = 1 + k * 0.7;
+    ctx.save();
+    ctx.globalAlpha = 1 - k;
+    ctx.translate(c.x, c.y - 6);
+    ctx.rotate(c.spin * k);
+    if (img && img.ok) ctx.drawImage(img, -size * sc / 2, -size * sc / 2, size * sc, size * sc);
+    else { ctx.fillStyle = ENEMY_COL[c.kind]; ctx.beginPath(); ctx.arc(0, 0, 14 * sc, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
+    ctx.globalAlpha = (1 - k) * 0.85;
+    ctx.strokeStyle = ENEMY_COL[c.kind];
+    ctx.lineWidth = 2 + 4 * (1 - k);
+    ctx.beginPath(); ctx.arc(c.x, c.y, 10 + k * 50, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// jejak peluru: garis memudar di belakang peluru
+function drawTrail(p) {
+  const tr = p.trail;
+  if (!tr || tr.length < 4) return;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = p.color;
+  const n = tr.length / 2;
+  for (let i = 0; i + 3 < tr.length; i += 2) {
+    const k = (i / 2) / n;
+    ctx.globalAlpha = k * 0.7;
+    ctx.lineWidth = 1 + k * 4;
+    ctx.beginPath(); ctx.moveTo(tr[i], tr[i + 1]); ctx.lineTo(tr[i + 2], tr[i + 3]); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// kilatan bintang di moncong tower saat menembak
+function drawMuzzle(t) {
+  const k = t.flash / 0.14;
+  const B = TOWERS[t.type];
+  const a = t.aim || 0;
+  const mx = t.x + Math.cos(a) * 38, my = t.y - 40 + Math.sin(a) * 38;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, k * 1.2);
+  ctx.translate(mx, my);
+  ctx.rotate(a);
+  ctx.fillStyle = '#fff8c0';
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = (i % 2 ? 4 : 15) * (0.6 + k);
+    const ang = i * Math.PI / 5;
+    ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = B.color;
+  ctx.beginPath(); ctx.arc(0, 0, 7 * k, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+// bar progres gelombang di bawah peta
+function drawWaveBar() {
+  if (!level || phase === 'menu' || waveTotal <= 0 || waveNo === 0) return;
+  const left = spawnQ.length + enemies.filter(e => !e.dead).length;
+  const done = Math.max(0, Math.min(1, 1 - left / waveTotal));
+  const x = 16, y = H - 14, wd = W - 32;
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
+  ctx.fillRect(x, y, wd, 9);
+  const g = ctx.createLinearGradient(x, 0, x + wd, 0);
+  g.addColorStop(0, '#7fffd4'); g.addColorStop(1, '#ffd34d');
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, wd * done, 9);
+  ctx.font = 'bold 13px Segoe UI, Arial';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#fff';
+  ctx.fillText('Musuh tersisa: ' + left, x + wd, y - 4);
+}
+
+// banner besar saat boss datang: masuk membesar, lalu memudar
+function drawBanner() {
+  if (!banner) return;
+  const k = banner.t / banner.max;
+  const pop = k < 0.2 ? k / 0.2 : 1;
+  const alpha = k > 0.75 ? (1 - k) / 0.25 : 1;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, alpha);
+  ctx.translate(W / 2, H * 0.42);
+  ctx.scale(0.6 + 0.4 * pop, 0.6 + 0.4 * pop);
+  ctx.font = '900 64px Segoe UI, Arial';
+  ctx.textAlign = 'center';
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = 'rgba(60,0,20,0.9)';
+  ctx.strokeText(banner.s, 0, 0);
+  const g = ctx.createLinearGradient(0, -50, 0, 10);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#ff5a8a');
+  ctx.fillStyle = g;
+  ctx.fillText(banner.s, 0, 0);
+  ctx.restore();
+}
+
+// petunjuk untuk pemain baru di awal level
+function drawHint() {
+  if (phase !== 'play' || towers.length || waveNo) return;
+  ctx.font = 'bold 18px Segoe UI, Arial';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(W / 2 - 280, 14, 560, 40);
+  ctx.fillStyle = '#ffd34d';
+  ctx.fillText('Pilih tower di kanan, lalu klik titik kosong di peta', W / 2, 40);
 }
 
 function drawFx() {
@@ -1217,9 +1394,15 @@ function draw() {
   }
 
   for (const t of towers) drawTowerSprite(t);
-  for (const p of projs) drawProj(p);
+  for (const t of towers) if (t.flash > 0) drawMuzzle(t);
+  for (const p of projs) { drawTrail(p); drawProj(p); }
   for (const e of enemies) if (!e.dead) drawEnemy(e);
+  drawCorpses();
+  drawParts();
   drawFx();
+  drawWaveBar();
+  drawHint();
+  drawBanner();
 
   ctx.font = 'bold 14px Segoe UI, Arial';
   ctx.textAlign = 'center';

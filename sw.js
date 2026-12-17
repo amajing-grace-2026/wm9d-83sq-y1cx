@@ -1,6 +1,6 @@
 // Service worker Tower Defense — jaringan dulu, cache cadangan saat offline.
 // Naikkan CACHE setiap rilis.
-const CACHE = 'tower-defense-v2';
+const CACHE = 'tower-defense-v3';
 const CORE = ['./', './index.html', './manifest.webmanifest', './brand/logo-kecil-gelap.svg',
   './brand/ikon-192.png', './brand/favicon-32.png',
   './sprites/enemy_grunt.png', './sprites/enemy_runner.png', './sprites/enemy_tank.png', './sprites/enemy_boss.png',
