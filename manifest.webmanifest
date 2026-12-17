@@ -1,7 +1,7 @@
 {
-  "name": "Tower Defense",
-  "short_name": "Tower Defense",
-  "description": "Game tower defense: bangun tower, upgrade, dan kombinasikan elemen.",
+  "name": "Amajing Defender",
+  "short_name": "Amajing Defender",
+  "description": "Amajing Defender: bangun tower, upgrade, dan kombinasikan elemen untuk menahan musuh.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
