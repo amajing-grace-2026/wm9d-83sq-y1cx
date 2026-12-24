@@ -918,8 +918,93 @@ function makeBackground() {
   g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke();
   g.strokeStyle = level.pc; g.lineWidth = 44;
   g.stroke();
+  decorate(g);
   g.strokeStyle = 'rgba(255,255,255,0.08)'; g.lineWidth = 6;
   g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke();
+}
+
+// dekorasi latar yang digambar sekali per level: rumput, bunga, batu, pohon, vignette
+function decorate(g) {
+  let seed = levelIdx * 131 + 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const far = (x, y, d) => distToPath(x, y) > d && level.spots.every(([sx, sy]) => dist(x, y, sx, sy) > 34);
+
+  // kerikil dan bercak di jalur
+  for (const s of segs) {
+    const n = Math.floor(s.len / 10);
+    const nx = -(s.y2 - s.y1) / s.len, ny = (s.x2 - s.x1) / s.len;
+    for (let k = 0; k < n; k++) {
+      const t = k / n;
+      const off = (rnd() - 0.5) * 30;
+      const px = s.x1 + (s.x2 - s.x1) * t + nx * off;
+      const py = s.y1 + (s.y2 - s.y1) * t + ny * off;
+      const r = 1.6 + rnd() * 2.6;
+      g.fillStyle = rnd() < 0.6 ? 'rgba(90,64,40,0.38)' : 'rgba(255,240,200,0.28)';
+      g.beginPath(); g.ellipse(px, py, r * 1.3, r, rnd() * 3, 0, Math.PI * 2); g.fill();
+    }
+  }
+
+  // helai rumput
+  g.lineCap = 'round';
+  for (let i = 0; i < 1400; i++) {
+    const x = rnd() * W, y = rnd() * H;
+    if (!far(x, y, 30)) continue;
+    const s = 4 + rnd() * 5, lean = (rnd() - 0.5) * 4;
+    g.strokeStyle = rnd() < 0.5 ? 'rgba(30,80,40,0.55)' : 'rgba(120,200,110,0.35)';
+    g.lineWidth = 1.6;
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + lean, y - s * 0.6, x + lean * 1.6, y - s); g.stroke();
+  }
+
+  // bunga kecil berwarna-warni
+  const cols = ['#ff7aa2', '#ffd34d', '#ffffff', '#b98cff', '#ff9a3c', '#7fd8ff'];
+  for (let i = 0; i < 110; i++) {
+    const x = rnd() * W, y = rnd() * H;
+    if (!far(x, y, 30)) continue;
+    const c = cols[(rnd() * cols.length) | 0];
+    g.fillStyle = 'rgba(0,0,0,0.12)';
+    g.beginPath(); g.arc(x + 2, y + 3, 6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = c;
+    for (let k = 0; k < 5; k++) {
+      const a = k * 1.2566;
+      g.beginPath(); g.arc(x + Math.cos(a) * 3.4, y + Math.sin(a) * 3.4, 2.6, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = '#ffe066';
+    g.beginPath(); g.arc(x, y, 2, 0, Math.PI * 2); g.fill();
+  }
+
+  // batu dengan bayangan
+  for (let i = 0; i < 70; i++) {
+    const x = rnd() * W, y = rnd() * H;
+    if (!far(x, y, 30)) continue;
+    const r = 4 + rnd() * 6;
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    g.beginPath(); g.ellipse(x + 2, y + r * 0.6, r * 1.05, r * 0.5, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = rnd() < 0.5 ? '#9aa0a8' : '#c4c9d2';
+    g.beginPath(); g.ellipse(x, y, r, r * 0.7, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.beginPath(); g.ellipse(x - r * 0.3, y - r * 0.25, r * 0.35, r * 0.2, 0, 0, Math.PI * 2); g.fill();
+  }
+
+  // pohon dan semak bulat
+  for (let i = 0; i < 45; i++) {
+    const x = rnd() * W, y = rnd() * H;
+    if (!far(x, y, 42)) continue;
+    const r = 12 + rnd() * 11;
+    g.fillStyle = 'rgba(0,0,0,0.25)';
+    g.beginPath(); g.ellipse(x + 7, y + r * 0.55, r * 1.1, r * 0.5, 0, 0, Math.PI * 2); g.fill();
+    const greens = ['#2f8a4a', '#3fa35a', '#2a7a48', '#56b86a', '#3aa39a'];
+    g.fillStyle = greens[(rnd() * greens.length) | 0];
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.22)';
+    g.beginPath(); g.arc(x - r * 0.32, y - r * 0.34, r * 0.42, 0, Math.PI * 2); g.fill();
+  }
+
+  // vignette lembut di tepi
+  const vg = g.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.72);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.38)');
+  g.fillStyle = vg;
+  g.fillRect(0, 0, W, H);
 }
 
 function gameOver() {
@@ -1116,6 +1201,9 @@ function drawTowerSprite(t) {
   const img = SPR.tower[t.type][t.lvl];
   const bob = t.recoil ? t.recoil * 3 : 0;
   if (img && img.ok) {
+    // bayangan lembut di bawah tower
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath(); ctx.ellipse(t.x + 8, t.y + 6, 34, 11, 0, 0, Math.PI * 2); ctx.fill();
     // napas pelan saat diam, sedikit membesar saat menembak
     const br = 1 + 0.02 * Math.sin(time * 2.4 + t.x * 0.1) + (t.flash > 0 ? 0.04 : 0);
     const SS = S * br;
