@@ -712,7 +712,6 @@ builders.gunner = (lvl, c) => {
   gun.add(M(G.box(0.07, 0.2, 0.08), dark, [0, -0.17, -0.03], [-0.32, 0, 0]));       // pegangan
   gun.add(M(G.box(0.1, 0.16, 0.4), wood, [0, -0.01, -0.4]));                        // kunci belakang
   gun.add(M(G.box(0.02, 0.08, 0.02), dark, [0, 0.11, 0.98]));                       // front sight
-  gun.add(M(G.box(0.05, 0.05, 0.04), dark, [0, 0.11, 0.1]));                        // rear sight
   if (lvl >= 1) {
     gun.add(M(G.cyl(0.05, 0.05, 0.24, 10), '#1b1f27', [0, 0.14, 0.2]));            // teleskop
     gun.add(M(G.sph(0.045, 8, 6), '#7fd8ff', [0, 0.14, 0.33], [0, 0, 0], [1, 1, 1], { em: 1.6 }));
@@ -725,11 +724,11 @@ builders.gunner = (lvl, c) => {
   let spinner = null;
   if (lvl >= 3) {
     gun.children.forEach(ch => { if (ch.isMesh) ch.visible = ch.geometry.type !== 'CylinderGeometry' || true; });
-    spinner = new THREE.Group(); spinner.position.set(0, 0.02, 0.98); gun.add(spinner);
+    spinner = new THREE.Group(); spinner.position.set(0, 0.02, 0.62); gun.add(spinner);
     spinner.add(M(G.cyl(0.19, 0.19, 0.22, 16), '#b8862a', [0, 0, 0], [Math.PI / 2, 0, 0], [1, 1, 1], { em: 0.2 }));
     for (let i = 0; i < 6; i++) {
       const a = i / 6 * Math.PI * 2;
-      spinner.add(M(G.cyl(0.03, 0.03, 0.8, 6), '#2a2f3a', [Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0.42], [Math.PI / 2, 0, 0]));
+      spinner.add(M(G.cyl(0.03, 0.03, 0.5, 6), '#2a2f3a', [Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0.25], [Math.PI / 2, 0, 0]));
     }
   }
   const muzzle = M(G.sph(0.15, 10, 8), '#fff2a8', [0, 0.02, 1.1], [0, 0, 0], [1, 1, 1], { em: 3 });
