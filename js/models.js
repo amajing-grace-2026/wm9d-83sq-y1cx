@@ -499,6 +499,18 @@ export function buildTower(type, lvl, skinId = 'klasik') {
   let rig;
   try { rig = builders[base.char](lvl, c); } finally { REAL = false; }
   rig.type = type; rig.lvl = lvl; rig.skin = skin.id;
+  // titik moncong: penanda di ujung laras / bagian yang menembak (ikut berputar dan membesar bersama tower)
+  const MZ = {
+    arrow: ['bow', [0, 0, 0.35]], rapid: ['gun', [0, 0.02, 1.12]], spread: ['tube', [0, 0, 1.08]],
+    bomb: ['tubeG', [0, 1.6, 0]], frost: ['orb', [0, 0, 0]], venom: ['flask', [0, 0.05, 0.25]],
+    bolt: ['orb', [0, 0, 0]], sniper: ['rifle', [0, 0.05, 1.52]]
+  };
+  const anchor = new THREE.Object3D();
+  const spec = MZ[type];
+  const parent = spec && rig[spec[0]];
+  if (parent && parent.add) { parent.add(anchor); anchor.position.set(spec[1][0], spec[1][1], spec[1][2]); }
+  else { rig.root.add(anchor); anchor.position.set(0, 1.2, 0.6); }
+  rig.muzzle = anchor;
   addStyle(rig.root, skin.style, c);
   addTier(rig.root, lvl, c);
   rig.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });

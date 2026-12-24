@@ -1105,10 +1105,23 @@ function syncWorld(dt) {
       const d0 = p.kind === 'homing' ? Math.max(1, Math.hypot((p.tx ?? p.x) - p.x, (p.ty ?? p.y) - p.y)) : 1;
       // peluru lahir dari moncong: posisi awal digeser ke depan moncong lalu memudar ke posisi logika
       const ang = p.kind === 'homing' ? Math.atan2((p.ty ?? p.y) - p.y, (p.tx ?? p.x) - p.x) : Math.atan2(p.vy, p.vx);
-      const mz = MUZZLE[p.tower] || MUZZLE.default;
-      const sc = towerScale(p.tower);
-      po = { m, d0, kind: p.kind, tower: p.tower, age: 0,
-        ox: Math.cos(ang) * mz.d * sc, oz: Math.sin(ang) * mz.d * sc, oy: mz.h * sc };
+      // posisi moncong yang sebenarnya (penanda di ujung laras), dalam koordinat dunia
+      const rigSrc = p.src ? towerRoots.get(p.src.id) : null;
+      let mzPos = null;
+      if (rigSrc && rigSrc.muzzle) {
+        mzPos = new THREE.Vector3();
+        rigSrc.muzzle.getWorldPosition(mzPos);
+      }
+      if (mzPos) {
+        const ww = worldOf(p.x, p.y);
+        po = { m, d0, kind: p.kind, tower: p.tower, age: 0,
+          ox: mzPos.x - ww.x, oz: mzPos.z - ww.z, oy: mzPos.y };
+      } else {
+        const mz = MUZZLE[p.tower] || MUZZLE.default;
+        const sc = towerScale(p.tower);
+        po = { m, d0, kind: p.kind, tower: p.tower, age: 0,
+          ox: Math.cos(ang) * mz.d * sc, oz: Math.sin(ang) * mz.d * sc, oy: mz.h * sc };
+      }
       projObjs.set(p.id, po);
       po.spawnOnly = true;
       projObjs.set(p.id, po);
@@ -1178,6 +1191,7 @@ requestAnimationFrame(loop);
 window.TD = {
   G, simRun: (i, d) => G.simRun(i, d), step: (s) => G.step(s), THUMBS,
   camYaw: () => camYaw, setCam: (r) => { camYawT = r; }, openShop, openBoard,
+  muzzleOf: (id) => { const r = towerRoots.get(id); if (!r || !r.muzzle) return null; const v = new THREE.Vector3(); r.muzzle.getWorldPosition(v); return v.toArray().map(n => +n.toFixed(2)); },
   camH: () => camH, setH: (v) => { camHT = v; }, setPan: (x, z) => { camTxT = x; camTzT = z; }, camPos: () => camera.position.toArray(),
   bars: () => scene.children.filter(c => c.userData && c.userData.isBar).length,
   enemyObjs: () => enemyObjs.size, dyingCount: () => dying.length,
