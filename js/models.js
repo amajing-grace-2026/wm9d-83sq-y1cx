@@ -126,6 +126,33 @@ function makeRig(root, extra = {}) {
 // ---------- karakter tiap tower ----------
 const builders = {};
 
+// IK dua segmen (bahu → siku → tangan). Siku mengikuti arah 'pole' supaya lengan tidak terpelintir.
+const _ikDown = new THREE.Vector3(0, -1, 0);
+const _ikS = new THREE.Vector3(), _ikT = new THREE.Vector3(), _ikDir = new THREE.Vector3();
+const _ikP = new THREE.Vector3(), _ikE = new THREE.Vector3(), _ikF = new THREE.Vector3();
+const _ikQ = new THREE.Quaternion();
+const _tgtR = new THREE.Vector3(), _tgtL = new THREE.Vector3();
+const _poleR = new THREE.Vector3(1, -0.3, 0), _poleL = new THREE.Vector3(-1, -0.4, 0);   // siku ke samping & sedikit ke bawah
+function armIK(shoulder, elbow, L1, L2, target, pole) {
+  _ikS.copy(shoulder.position);
+  _ikT.copy(target).sub(_ikS);
+  const maxD = (L1 + L2) * 0.999;
+  let D = _ikT.length();
+  if (D > maxD) { _ikT.multiplyScalar(maxD / D); D = maxD; }
+  if (D < 1e-6) D = 1e-6;
+  _ikDir.copy(_ikT).divideScalar(D);
+  const a = (L1 * L1 - L2 * L2 + D * D) / (2 * D);
+  const h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+  _ikP.copy(pole).addScaledVector(_ikDir, -pole.dot(_ikDir)).normalize();
+  _ikE.copy(_ikS).addScaledVector(_ikDir, a).addScaledVector(_ikP, h);   // posisi siku
+  shoulder.quaternion.setFromUnitVectors(_ikDown, _ikF.copy(_ikE).sub(_ikS).normalize());
+  elbow.position.set(0, -L1, 0);
+  // siku → tangan, relatif ke orientasi bahu
+  const fore = _ikF.copy(_ikS).add(_ikT).sub(_ikE).normalize();
+  _ikQ.setFromUnitVectors(_ikDown, fore);
+  elbow.quaternion.copy(shoulder.quaternion).invert().multiply(_ikQ);
+}
+
 builders.archer = (lvl, c) => {
   const root = new THREE.Group();
   root.add(pedestal(c.color, c.accent));
@@ -133,7 +160,8 @@ builders.archer = (lvl, c) => {
   const h = human({ cloth: c.color, trim: c.accent, hat: lvl >= 1 ? '#5c3b1e' : null, hair: '#5b3a1e' });
   body.add(h.g);
   // busur di tangan kiri
-  const bow = new THREE.Group(); bow.position.set(0.02, 1.2, 0.5); body.add(bow);
+  const BZ = 0.34;   // jarak busur dari badan (z); tali di posisi ini saat tidak ditarik
+  const bow = new THREE.Group(); bow.position.set(0, 1.2, BZ); body.add(bow);
   const bowCol = lvl >= 3 ? '#ffd45a' : '#8b5a2b';
   // setengah lingkaran tegak: ujung atas/bawah di (0, ±0.62, 0), lengkung menghadap +z (arah tembak)
   const arc = M(G.tor(0.62, 0.04, 6, 24, Math.PI), bowCol, [0, 0, 0], [0, Math.PI / 2, Math.PI / 2]);
@@ -145,12 +173,23 @@ builders.archer = (lvl, c) => {
   const string = new THREE.Line(strGeo, new THREE.LineBasicMaterial({ color: '#fff3cf' }));
   bow.add(string);
   // lengan kanan menarik tali (pivot)
-  const rArm = h.arms.R;
-  h.arms.L.rotation.x = -Math.PI / 2 + 0.1; h.arms.L.rotation.z = -0.15;
+  // lengan dibuat ulang dengan siku (dua segmen) agar bisa diatur IK
+  const ARM1 = 0.23, ARM2 = 0.23;
+  const rebuildArm = (sh) => {
+    sh.clear();
+    sh.add(M(G.cap(0.065, ARM1 - 0.13), c.color, [0, -ARM1 / 2, 0]));
+    const el = new THREE.Group(); el.position.set(0, -ARM1, 0); sh.add(el);
+    el.add(M(G.cap(0.06, ARM2 - 0.12), c.color, [0, -ARM2 / 2, 0]));
+    el.add(M(G.sph(0.09, 8, 6), '#ffd1a6', [0, -ARM2, 0]));
+    return el;
+  };
+  const rArm = h.arms.R, lArm = h.arms.L;
+  const rElbow = rebuildArm(rArm), lElbow = rebuildArm(lArm);
   // anak panah di tali
+  // panah: pangkal di tali (nock), badan ke depan saja (tidak masuk ke badan)
   const nock = new THREE.Group(); body.add(nock);
-  nock.add(M(G.cyl(0.02, 0.02, 0.9, 6), '#e6c48a', [0, 0, 0.1], [Math.PI / 2, 0, 0]));
-  nock.add(M(G.cone(0.05, 0.14, 6), '#cfd6e0', [0, 0, 0.6], [Math.PI / 2, 0, 0]));
+  nock.add(M(G.cyl(0.02, 0.02, 0.9, 6), '#e6c48a', [0, 0, 0.45], [Math.PI / 2, 0, 0]));
+  nock.add(M(G.cone(0.05, 0.14, 6), '#cfd6e0', [0, 0, 0.95], [Math.PI / 2, 0, 0]));
   // quiver dan sayap tingkat tinggi
   if (lvl >= 1) {
     const q = M(G.cyl(0.13, 0.11, 0.7, 10), '#8b5a2b', [-0.25, 1.15, -0.25], [0.3, 0, 0.2]);
@@ -169,7 +208,7 @@ builders.archer = (lvl, c) => {
     root.add(aura);
     root.userData.aura = aura;
   }
-  const rig = makeRig(root, { body, h, rArm, string, strPos, nock, bow, archers, drawT: 0 });
+  const rig = makeRig(root, { body, h, rArm, lArm, rElbow, lElbow, ARM1, ARM2, BZ, string, strPos, nock, bow, archers, drawT: 0 });
   // cool01: sisa cooldown 0..1 (1 = baru menembak). Busur ditarik saat cooldown hampir habis, lalu dilepas.
   rig.update = function (dt, aim, cool01 = 1) {
     this.recoil = Math.max(0, this.recoil - dt * 6);
@@ -185,16 +224,19 @@ builders.archer = (lvl, c) => {
     if (this.fireT > 0) pull = 0;
     pull = Math.min(1, pull);
     this.pull = pull;
-    this.rArm.rotation.x = -Math.PI / 2 - pull * 0.25;
-    this.rArm.rotation.z = 0.1 + pull * 0.25;
-    const hz = 0.5 - pull * 0.45;
-    this.nock.position.set(0, 1.2, hz - 0.05);
+    // tali di tengah busur (x 0.1, ditarik ke belakang saat pull); tangan kanan memegang tali, kiri memegang busur
+    const hz = this.BZ - pull * 0.45;
+    _tgtR.set(0.1, 1.2, hz);
+    _tgtL.set(0, 1.2, this.BZ);
+    armIK(this.rArm, this.rElbow, this.ARM1, this.ARM2, _tgtR, _poleR);
+    armIK(this.lArm, this.lElbow, this.ARM1, this.ARM2, _tgtL, _poleL);
+    this.nock.position.set(0.1, 1.2, hz);
     this.nock.visible = pull > 0.05 || this.fireT <= 0;
     this.body.position.y = Math.sin((this.time = (this.time || 0) + dt * 2)) * 0.01;
     // tali: ujung atas, tangan (di tengah), ujung bawah (relatif ke busur)
     const pos = this.strPos;
     pos[0] = 0; pos[1] = 0.62; pos[2] = 0;
-    pos[3] = 0; pos[4] = 0; pos[5] = hz - 0.5;
+    pos[3] = 0.1; pos[4] = 0; pos[5] = hz - this.BZ;
     pos[6] = 0; pos[7] = -0.62; pos[8] = 0;
     this.string.geometry.attributes.position.needsUpdate = true;
     if (this.root.userData.aura) this.root.userData.aura.rotation.z += dt * 1.2;
@@ -502,7 +544,7 @@ export function buildTower(type, lvl, skinId = 'klasik') {
   rig.type = type; rig.lvl = lvl; rig.skin = skin.id;
   // titik moncong: penanda di ujung laras / bagian yang menembak (ikut berputar dan membesar bersama tower)
   const MZ = {
-    arrow: ['bow', [0, 0, 0.62]], rapid: ['gun', [0, 0.02, 1.12]], spread: ['tube', [0, 0, 1.08]],
+    arrow: ['bow', [0.1, 0, 0.62]], rapid: ['gun', [0, 0.02, 1.12]], spread: ['tube', [0, 0, 1.08]],
     bomb: ['tubeG', [0, 1.6, 0]], frost: ['orb', [0, 0, 0]], venom: ['flask', [0, 0.05, 0.25]],
     bolt: ['orb', [0, 0, 0]], sniper: ['rifle', [0, 0.05, 1.52]]
   };
