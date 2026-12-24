@@ -95,18 +95,18 @@ function updateCamera(dt) {
     camera.lookAt(0, 1.1, 0);
     return;
   }
-  camYaw += (camYawT - camYaw) * Math.min(1, dt * 9);
-  camPitch += (camPitchT - camPitch) * Math.min(1, dt * 9);
-  // kamera berada di bola di sekitar pusat peta: yaw (putar) dan pitch (sudut atas-bawah)
-  const R = 25.76 * zoomK * zoomUser;
-  // batas bawah: kamera tidak boleh di bawah ketinggian pohon (CAM_MIN_H) dan tidak menembus tanah
-  const phiMin = Math.max(CAM_PHI_LOW, Math.asin(Math.min(1, CAM_MIN_H / R)));
-  const phi = Math.min(CAM_PHI_HIGH, Math.max(phiMin, camPitch));
-  let pos = new THREE.Vector3(
-    Math.sin(camYaw) * Math.cos(phi) * R,
-    Math.sin(phi) * R,
-    0.6 + Math.cos(camYaw) * Math.cos(phi) * R
-  );
+  // gerak halus: putar (yaw), tinggi kamera, dan geser titik pandang (pan)
+  const ease = Math.min(1, dt * 9);
+  camYaw += (camYawT - camYaw) * ease;
+  camH += (camHT - camH) * ease;
+  camTx += (camTxT - camTx) * ease;
+  camTz += (camTzT - camTz) * ease;
+  // jarak horizontal dari titik pandang ikut zoom; tinggi kamera diatur sendiri
+  const D = 14.9 * zoomK * zoomUser;
+  // batas bawah: tidak boleh lebih rendah dari puncak pohon (CAM_MIN_H), sehingga tanah tidak tertembus
+  const H = Math.min(CAM_H_MAX, Math.max(CAM_MIN_H, camH));
+  let pos = new THREE.Vector3(camTx + Math.sin(camYaw) * D, H, camTz + Math.cos(camYaw) * D);
+  camLook.set(camTx, 0.6, camTz);
   if (phase === 'menu') {
     orbit += dt * 0.12;
     pos = new THREE.Vector3(Math.sin(orbit) * 9, 17 + Math.sin(orbit * 0.7) * 1.2, Math.cos(orbit) * 9 + 8);
@@ -133,29 +133,47 @@ window.addEventListener('wheel', (e) => {
 // rotasi kamera: geser layar, tombol Q/E, atau slider di HUD
 let camYaw = 0, camYawT = 0;
 // sudut atas-bawah: sekitar 55 derajat (default), 14 derajat (samping), 84 derajat (atas)
-let camPitch = 0.95, camPitchT = 0.95;
-const CAM_PHI_LOW = 0.25, CAM_PHI_HIGH = 1.47;
-const CAM_MIN_H = 2.6;   // tinggi minimum kamera (sedikit di atas puncak pohon, tanah tidak tertembus)
+// tinggi kamera (satuan dunia): 21 = pandangan atas default, 2.6 = sejajar puncak pohon
+let camH = 21, camHT = 21;
+const CAM_MIN_H = 2.6;   // batas bawah: puncak pohon, tanah tidak tertembus
+const CAM_H_MAX = 30;
+// pusat pandang yang bisa digeser (pan), dibatasi di dalam peta
+let camTx = 0, camTz = 0, camTxT = 0, camTzT = 0;
+const PAN_X = 11, PAN_Z = 7;
 const camDrag = { down: false, moved: false, x: 0, y: 0, sx: 0, sy: 0 };
 window.addEventListener('keydown', (e) => {
   if (document.getElementById('overlay').style.display === 'flex') return;
   if (e.key === 'q' || e.key === 'Q') camYawT -= 0.5;
   if (e.key === 'e' || e.key === 'E') camYawT += 0.5;
-  if (e.key === 'r' || e.key === 'R') { camYawT = 0; camPitchT = 0.95; }
-  if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') camPitchT += 0.08;
-  if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') camPitchT -= 0.08;
+  if (e.key === 'r' || e.key === 'R') resetCam();
+  if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') camHT = Math.min(CAM_H_MAX, camHT + 1.5);
+  if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') camHT = Math.max(CAM_MIN_H, camHT - 1.5);
+  if (e.key === 'f' || e.key === 'F') { camTxT = 0; camTzT = 0; }   // pusat ke tengah peta
 });
 window.addEventListener('pointermove', (e) => {
   if (!camDrag.down) return;
   const dx = e.clientX - camDrag.x;
   if (Math.abs(e.clientX - camDrag.sx) + Math.abs(e.clientY - camDrag.sy) > 6) camDrag.moved = true;
-  if (camDrag.moved) {
+  const dy = e.clientY - camDrag.y;
+  if (camDrag.moved && camDrag.pan) {
+    // geser pusat pandang searah layar (seperti menggeser peta)
+    const s = 0.022 * zoomK * zoomUser;
+    const cs = Math.cos(camYaw), sn = Math.sin(camYaw);
+    const rx = cs, rz = -sn;        // arah kanan layar di tanah
+    const fx = -sn, fz = -cs;       // arah depan layar di tanah
+    camTxT = Math.max(-PAN_X, Math.min(PAN_X, camTxT - rx * dx * s + fx * dy * s));
+    camTzT = Math.max(-PAN_Z, Math.min(PAN_Z, camTzT - rz * dx * s + fz * dy * s));
+  } else if (camDrag.moved) {
+    // putar horizontal, dan naik-turun tinggi kamera (geser ke atas = kamera naik)
     camYawT -= dx * 0.008;
-    camPitchT = Math.min(CAM_PHI_HIGH, Math.max(CAM_PHI_LOW, camPitchT + (e.clientY - camDrag.y) * 0.006));
+    camHT = Math.max(CAM_MIN_H, Math.min(CAM_H_MAX, camHT - dy * 0.12));
   }
   camDrag.x = e.clientX; camDrag.y = e.clientY;
 });
 window.addEventListener('pointerup', () => { camDrag.down = false; });
+// klik kanan atau Shift+geser = geser pusat pandang; klik kanan tidak memunculkan menu browser
+window.addEventListener('contextmenu', (e) => { if (e.target === canvas) e.preventDefault(); });
+function resetCam() { camYawT = 0; camHT = 21; camTxT = 0; camTzT = 0; }
 
 /* =============================== dunia & level =============================== */
 let phase = 'menu';   // 'menu' | 'play' | 'paused' | 'over' | 'won' | 'gameWon'
@@ -235,7 +253,7 @@ canvas.addEventListener('pointermove', (e) => {
 
 canvas.addEventListener('pointerdown', (e) => {
   AU.unlock();
-  camDrag.down = true; camDrag.moved = false;
+  camDrag.down = true; camDrag.moved = false; camDrag.pan = e.shiftKey || e.button === 2;
   camDrag.x = camDrag.sx = e.clientX; camDrag.y = camDrag.sy = e.clientY;
 });
 // pilih hanya jika bukan geseran (klik biasa)
@@ -384,14 +402,14 @@ function toggleMute() { AU.setMuted(!AU.isMuted()); UI.setSoundIcon(AU.isMuted()
 const camSl = document.getElementById('camSl');
 camSl.addEventListener('input', () => { camYawT = parseFloat(camSl.value) * Math.PI / 180; });
 const camPit = document.getElementById('camPit');
-camPit.addEventListener('input', () => { camPitchT = CAM_PHI_LOW + (CAM_PHI_HIGH - CAM_PHI_LOW) * parseFloat(camPit.value) / 100; });
+camPit.addEventListener('input', () => { camHT = CAM_MIN_H + (CAM_H_MAX - CAM_MIN_H) * parseFloat(camPit.value) / 100; });
 document.getElementById('camL').onclick = () => { camYawT -= Math.PI / 6; };
 document.getElementById('camR').onclick = () => { camYawT += Math.PI / 6; };
-document.getElementById('camReset').onclick = () => { camYawT = 0; camPitchT = 0.95; };
+document.getElementById('camReset').onclick = () => resetCam();
 function syncCamSlider() {
   let deg = Math.round(((camYawT * 180 / Math.PI) % 360 + 540) % 360 - 180);
   if (document.activeElement !== camSl) camSl.value = String(deg);
-  const v = Math.round((camPitchT - CAM_PHI_LOW) / (CAM_PHI_HIGH - CAM_PHI_LOW) * 100);
+  const v = Math.round((camHT - CAM_MIN_H) / (CAM_H_MAX - CAM_MIN_H) * 100);
   if (document.activeElement !== camPit) camPit.value = String(Math.max(0, Math.min(100, v)));
 }
 
@@ -1144,7 +1162,7 @@ requestAnimationFrame(loop);
 window.TD = {
   G, simRun: (i, d) => G.simRun(i, d), step: (s) => G.step(s), THUMBS,
   camYaw: () => camYaw, setCam: (r) => { camYawT = r; }, openShop, openBoard,
-  camPitch: () => camPitch, setPitch: (v) => { camPitchT = v; }, camPos: () => camera.position.toArray(),
+  camH: () => camH, setH: (v) => { camHT = v; }, setPan: (x, z) => { camTxT = x; camTzT = z; }, camPos: () => camera.position.toArray(),
   bars: () => scene.children.filter(c => c.userData && c.userData.isBar).length,
   enemyObjs: () => enemyObjs.size, dyingCount: () => dying.length,
   testWin: () => { G.phase = 'won'; onWon(G.levelIdx, false); }, celebrating: () => !!celeb,
