@@ -641,6 +641,12 @@ function onWon(idx, last) {
 }
 let celeb = null;
 let celebOrbit = 0;
+// posisi moncong tiap tower: jarak ke depan (d) dan tinggi (h), dalam satuan dunia sebelum skala
+const MUZZLE = {
+  arrow: { d: 0.7, h: 1.25 }, rapid: { d: 1.05, h: 1.2 }, spread: { d: 1.1, h: 1.15 },
+  bomb: { d: 0.9, h: 1.9 }, frost: { d: 0.6, h: 1.9 }, venom: { d: 0.5, h: 1.3 },
+  bolt: { d: 0.4, h: 2.2 }, sniper: { d: 1.5, h: 2.1 }, default: { d: 0.6, h: 1.2 }
+};
 const TOWER_SCALE = 1.1;    // ukuran tower di peta
 const TYPE_SCALE = { bomb: 0.7, sniper: 0.95 };   // meriam dibuat lebih kecil agar tidak mendominasi
 function towerScale(type) { return TOWER_SCALE * (TYPE_SCALE[type] || 1); }
@@ -1097,7 +1103,14 @@ function syncWorld(dt) {
       scene.add(m);
       const tgt = p.target || null;
       const d0 = p.kind === 'homing' ? Math.max(1, Math.hypot((p.tx ?? p.x) - p.x, (p.ty ?? p.y) - p.y)) : 1;
-      po = { m, d0, kind: p.kind, tower: p.tower, sx: p.x, sy: p.y };
+      // peluru lahir dari moncong: posisi awal digeser ke depan moncong lalu memudar ke posisi logika
+      const ang = p.kind === 'homing' ? Math.atan2((p.ty ?? p.y) - p.y, (p.tx ?? p.x) - p.x) : Math.atan2(p.vy, p.vx);
+      const mz = MUZZLE[p.tower] || MUZZLE.default;
+      const sc = towerScale(p.tower);
+      po = { m, d0, kind: p.kind, tower: p.tower, age: 0,
+        ox: Math.cos(ang) * mz.d * sc, oz: Math.sin(ang) * mz.d * sc, oy: mz.h * sc };
+      projObjs.set(p.id, po);
+      po.spawnOnly = true;
       projObjs.set(p.id, po);
     }
     const w = worldOf(p.x, p.y);
@@ -1107,7 +1120,10 @@ function syncWorld(dt) {
       const prog = Math.max(0, Math.min(1, 1 - rem / po.d0));
       y = 0.7 + 3.2 * 4 * prog * (1 - prog);
     }
-    po.m.position.set(w.x, y, w.z);
+    // dari moncong ke posisi logika dalam 0.12 detik
+    po.age += dt;
+    const f = Math.max(0, 1 - po.age / 0.12);
+    po.m.position.set(w.x + po.ox * f, y + (po.oy - y) * f, w.z + po.oz * f);
     if (p.kind === 'homing') {
       const tw = worldOf(p.tx ?? p.x, p.ty ?? p.y);
       po.m.lookAt(tw.x, y, tw.z);
