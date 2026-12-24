@@ -136,7 +136,8 @@ export function buildWorld(scene, level, G) {
   const chevrons = [];
   laneCurves.forEach((pts, li) => {
     const total = pts.reduce((acc, p, i) => (i ? acc + Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) : 0), 0);
-    const count = Math.max(4, Math.round(total / 1.5));
+    // jarak antar panah dua kali lipat: jumlah panah dikurangi 50%
+    const count = Math.max(2, Math.round(total / 3));
     const mesh = new THREE.InstancedMesh(chevGeo, chevMat, count);
     group.add(mesh);
     chevrons.push({ mesh, pts, total, count, li });

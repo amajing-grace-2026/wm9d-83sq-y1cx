@@ -271,7 +271,8 @@ canvas.addEventListener('pointerup', (e) => {
 function spotScreen(i) {
   const s = world.spots[i];
   return () => {
-    const v = new THREE.Vector3(s.x, 1.2, s.z).project(camera);
+    // titik di permukaan tanah, supaya menu bangun tidak melayang
+    const v = new THREE.Vector3(s.x, 0.05, s.z).project(camera);
     return { x: (v.x + 1) / 2 * window.innerWidth, y: (-v.y + 1) / 2 * window.innerHeight };
   };
 }

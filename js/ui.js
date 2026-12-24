@@ -42,6 +42,7 @@ export function setHud(G) {
 export function setSoundIcon(muted) { $('btnSound').textContent = muted ? '🔇' : '🔊'; }
 
 // ---------- menu melingkar ----------
+let radialR = 96;
 export function openRadial(anchor, items, title, keys = true) {
   const r = $('radial');
   r.innerHTML = '';
@@ -50,6 +51,7 @@ export function openRadial(anchor, items, title, keys = true) {
   anchorFn = anchor;
   const n = items.length;
   const R = n > 4 ? 124 : 96;
+  radialR = R;
   radialEntries = [];
   const isDis = (it) => (it.isDisabled ? it.isDisabled() : !!it.disabled);
   items.forEach((it, i) => {
@@ -95,7 +97,11 @@ export function positionRadial() {
   if (!radialOpen || !anchorFn) return;
   const p = anchorFn();
   if (!p) { closeRadial(); return; }
-  $('radial').style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
+  // jaga lingkaran tombol tetap di dalam layar (penting di HP)
+  const m = radialR + 44;
+  const x = Math.min(window.innerWidth - m, Math.max(m, p.x));
+  const y = Math.min(window.innerHeight - m, Math.max(m, p.y));
+  $('radial').style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
 }
 
 let closeHook = null;
