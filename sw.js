@@ -1,6 +1,6 @@
 // Service worker Amajing Defender — jaringan dulu, cache cadangan saat offline.
 // Naikkan CACHE setiap rilis.
-const CACHE = 'tower-defense-v16';
+const CACHE = 'tower-defense-v17';
 const CORE = ['./', './index.html', './manifest.webmanifest', './brand/logo-kecil-gelap.svg',
   './brand/ikon-192.png', './brand/favicon-32.png', './brand/ikon-512.png',
   './js/main.js', './js/data.js', './js/logic.js', './js/models.js', './js/world.js', './js/fx.js', './js/ui.js', './js/audio.js', './js/skins.js', './js/scores.js',

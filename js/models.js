@@ -846,7 +846,8 @@ builders.mortar = (lvl, c) => {
   }
   // tabung mortir dengan cincin dan moncong
   const tubeG = new THREE.Group(); tubeG.position.set(0, 0.62, 0); cart.add(tubeG);
-  tubeG.rotation.x = -1.05;
+  // tabung condong ke +z (arah tembak). Positif = moncong ke depan
+  tubeG.rotation.x = 1.05;
   const tubeCol = lvl >= 3 ? '#c9982f' : '#3a414d';
   tubeG.add(M(G.cyl(0.2, 0.24, 1.5, 18), tubeCol, [0, 0.75, 0], [0, 0, 0], [1, 1, 1], { em: lvl >= 3 ? 0.15 : 0 }));
   for (let i = 0; i < 4; i++) tubeG.add(M(G.tor(0.23, 0.022, 6, 22), '#5b6475', [0, 0.25 + i * 0.32, 0], [Math.PI / 2, 0, 0]));
@@ -876,7 +877,7 @@ builders.mortar = (lvl, c) => {
       this.yaw += d * Math.min(1, dt * 6);
       this.root.rotation.y = -this.yaw + Math.PI / 2;
     }
-    this.tubeG.rotation.x = -1.05 + this.recoil * 0.35;
+    this.tubeG.rotation.x = 1.05 - this.recoil * 0.35;
     this.fuse.scale.setScalar(0.8 + Math.sin(performance.now() * 0.02) * 0.2);
     for (const w of this.wheels) w.rotation.x += dt * 0.15;
   };
