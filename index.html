@@ -123,6 +123,23 @@
   /* toko skin, papan skor, kotak skor */
   .shop, .board, .scoreBox { text-align: left; }
   .shopHead { margin-bottom: 8px; font-size: 14px; }
+  .confirm { gap: 12px; align-items: center; padding: 10px; margin-bottom: 10px; border-radius: 14px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,211,77,.35); }
+  .cBig { flex: 0 0 170px; }
+  .cBig img { width: 170px; height: 170px; object-fit: contain; display: block; }
+  .cInfo { flex: 1; min-width: 0; }
+  .cTitle { font-size: 17px; font-weight: 900; color: #ffe066; }
+  .cDesc { font-size: 12px; color: #cfe6d6; margin: 4px 0; }
+  .cPrice { font-size: 13px; margin: 4px 0; }
+  .cWarn { font-size: 12px; color: #ff8a8a; font-weight: 800; }
+  .cQ { font-size: 13px; font-weight: 800; margin: 6px 0; }
+  .cBtns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cBtns button { border-radius: 10px; padding: 8px 14px; font-weight: 800; cursor: pointer; font-family: inherit; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.1); color: #fff; }
+  @media (max-width: 760px) {
+    .confirm { flex-direction: column; text-align: center; }
+    .cBig { flex: none; }
+    .cBig img { width: min(260px, 70vw); height: min(260px, 70vw); }
+    .cBtns { justify-content: center; }
+  }
   .coinNum { color: #ffe066; font-weight: 900; }
   .shopBody { max-height: 52vh; overflow-y: auto; padding-right: 4px; }
   .shopRow { margin-bottom: 10px; }
@@ -146,7 +163,8 @@
   .pri2:disabled { opacity: .5; }
   .scList { margin-top: 8px; text-align: left; }
   #camPanel { position: fixed; right: 12px; bottom: 110px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 12px; }
-  #camPanel input[type=range] { width: 120px; accent-color: #ffd34d; }
+  #camPanel input[type=range] { width: 110px; accent-color: #ffd34d; }
+  #camPanel .camLbl { font-size: 11px; color: #cfe6d6; font-weight: 700; }
   #camPanel button { min-width: 34px; }
   @media (max-width: 760px) {
     #camPanel { bottom: 150px; right: 8px; }
@@ -215,8 +233,10 @@
 
 <div id="camPanel" class="glass">
   <button class="btnIcon" id="camL" title="Putar kiri (Q)">⟲</button>
-  <input type="range" id="camSl" min="-180" max="180" value="0" title="Arah kamera">
+  <input type="range" id="camSl" min="-180" max="180" value="0" title="Arah kamera (putar)">
   <button class="btnIcon" id="camR" title="Putar kanan (E)">⟳</button>
+  <span class="camLbl" title="Sudut pandang: samping (kiri) ↔ atas (kanan). Batas bawah = tinggi pohon">Sudut</span>
+  <input type="range" id="camPit" min="0" max="100" value="60" title="Sudut pandang: samping ↔ atas (W/S)">
   <button class="btnIcon" id="camReset" title="Reset arah (R)">Reset</button>
 </div>
 

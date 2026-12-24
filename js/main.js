@@ -96,9 +96,17 @@ function updateCamera(dt) {
     return;
   }
   camYaw += (camYawT - camYaw) * Math.min(1, dt * 9);
-  const kz = zoomK * zoomUser;
-  const hz = 14.9 * kz;   // jarak horizontal kamera dari pusat peta
-  let pos = new THREE.Vector3(Math.sin(camYaw) * hz, 21 * kz, 0.6 + Math.cos(camYaw) * hz);
+  camPitch += (camPitchT - camPitch) * Math.min(1, dt * 9);
+  // kamera berada di bola di sekitar pusat peta: yaw (putar) dan pitch (sudut atas-bawah)
+  const R = 25.76 * zoomK * zoomUser;
+  // batas bawah: kamera tidak boleh di bawah ketinggian pohon (CAM_MIN_H) dan tidak menembus tanah
+  const phiMin = Math.max(CAM_PHI_LOW, Math.asin(Math.min(1, CAM_MIN_H / R)));
+  const phi = Math.min(CAM_PHI_HIGH, Math.max(phiMin, camPitch));
+  let pos = new THREE.Vector3(
+    Math.sin(camYaw) * Math.cos(phi) * R,
+    Math.sin(phi) * R,
+    0.6 + Math.cos(camYaw) * Math.cos(phi) * R
+  );
   if (phase === 'menu') {
     orbit += dt * 0.12;
     pos = new THREE.Vector3(Math.sin(orbit) * 9, 17 + Math.sin(orbit * 0.7) * 1.2, Math.cos(orbit) * 9 + 8);
@@ -120,22 +128,31 @@ function updateCamera(dt) {
 }
 
 window.addEventListener('wheel', (e) => {
-  zoomUser = Math.min(1.35, Math.max(0.75, zoomUser + e.deltaY * 0.0008));
+  zoomUser = Math.min(1.6, Math.max(0.4, zoomUser + e.deltaY * 0.0012));
 }, { passive: true });
 // rotasi kamera: geser layar, tombol Q/E, atau slider di HUD
 let camYaw = 0, camYawT = 0;
+// sudut atas-bawah: sekitar 55 derajat (default), 14 derajat (samping), 84 derajat (atas)
+let camPitch = 0.95, camPitchT = 0.95;
+const CAM_PHI_LOW = 0.25, CAM_PHI_HIGH = 1.47;
+const CAM_MIN_H = 2.6;   // tinggi minimum kamera (sedikit di atas puncak pohon, tanah tidak tertembus)
 const camDrag = { down: false, moved: false, x: 0, y: 0, sx: 0, sy: 0 };
 window.addEventListener('keydown', (e) => {
   if (document.getElementById('overlay').style.display === 'flex') return;
   if (e.key === 'q' || e.key === 'Q') camYawT -= 0.5;
   if (e.key === 'e' || e.key === 'E') camYawT += 0.5;
-  if (e.key === 'r' || e.key === 'R') camYawT = 0;
+  if (e.key === 'r' || e.key === 'R') { camYawT = 0; camPitchT = 0.95; }
+  if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') camPitchT += 0.08;
+  if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') camPitchT -= 0.08;
 });
 window.addEventListener('pointermove', (e) => {
   if (!camDrag.down) return;
   const dx = e.clientX - camDrag.x;
   if (Math.abs(e.clientX - camDrag.sx) + Math.abs(e.clientY - camDrag.sy) > 6) camDrag.moved = true;
-  if (camDrag.moved) camYawT -= dx * 0.008;
+  if (camDrag.moved) {
+    camYawT -= dx * 0.008;
+    camPitchT = Math.min(CAM_PHI_HIGH, Math.max(CAM_PHI_LOW, camPitchT + (e.clientY - camDrag.y) * 0.006));
+  }
   camDrag.x = e.clientX; camDrag.y = e.clientY;
 });
 window.addEventListener('pointerup', () => { camDrag.down = false; });
@@ -366,12 +383,16 @@ function toggleMute() { AU.setMuted(!AU.isMuted()); UI.setSoundIcon(AU.isMuted()
 // kontrol kamera dari layar
 const camSl = document.getElementById('camSl');
 camSl.addEventListener('input', () => { camYawT = parseFloat(camSl.value) * Math.PI / 180; });
+const camPit = document.getElementById('camPit');
+camPit.addEventListener('input', () => { camPitchT = CAM_PHI_LOW + (CAM_PHI_HIGH - CAM_PHI_LOW) * parseFloat(camPit.value) / 100; });
 document.getElementById('camL').onclick = () => { camYawT -= Math.PI / 6; };
 document.getElementById('camR').onclick = () => { camYawT += Math.PI / 6; };
-document.getElementById('camReset').onclick = () => { camYawT = 0; };
+document.getElementById('camReset').onclick = () => { camYawT = 0; camPitchT = 0.95; };
 function syncCamSlider() {
   let deg = Math.round(((camYawT * 180 / Math.PI) % 360 + 540) % 360 - 180);
   if (document.activeElement !== camSl) camSl.value = String(deg);
+  const v = Math.round((camPitchT - CAM_PHI_LOW) / (CAM_PHI_HIGH - CAM_PHI_LOW) * 100);
+  if (document.activeElement !== camPit) camPit.value = String(Math.max(0, Math.min(100, v)));
 }
 
 document.getElementById('btnStart').onclick = () => { AU.unlock(); startWave(); };
@@ -680,10 +701,34 @@ function openShop() {
   box.className = 'shop';
   const head = document.createElement('div');
   head.className = 'shopHead';
+  const confirmEl = document.createElement('div');
+  confirmEl.className = 'confirm';
+  confirmEl.style.display = 'none';
   const body = document.createElement('div');
   body.className = 'shopBody';
   box.appendChild(head);
+  box.appendChild(confirmEl);
   box.appendChild(body);
+  // konfirmasi pembelian: gambar besar di samping (laptop) atau di atas (HP)
+  const showConfirm = (k, s, render) => {
+    const T = TOWERS[k];
+    const have = coins();
+    const can = have >= s.price;
+    confirmEl.style.display = 'flex';
+    confirmEl.innerHTML = '<div class="cBig"><img src="' + renderPreview(k, 1, s.id) + '" alt=""></div>'
+      + '<div class="cInfo"><div class="cTitle">' + esc(T.name) + ' · ' + esc(s.name) + '</div>'
+      + '<div class="cDesc">Skin <b>' + esc(s.name) + '</b> untuk semua ' + esc(T.name) + '. Setelah dibeli, skin langsung dipakai.</div>'
+      + '<div class="cPrice">Harga <b>' + s.price + ' 🪙</b> · Koinmu <b>' + have + ' 🪙</b></div>'
+      + (can ? '' : '<div class="cWarn">Koin kamu kurang ' + (s.price - have) + ' 🪙</div>')
+      + '<div class="cQ">Apakah kamu yakin ingin membeli skin ini?</div>'
+      + '<div class="cBtns"><button class="pri2" id="cBuy"' + (can ? '' : ' disabled') + '>Ya, beli</button><button id="cNo">Batal</button></div></div>';
+    confirmEl.querySelector('#cNo').onclick = () => { confirmEl.style.display = 'none'; AU.play('click'); };
+    const buyBtn = confirmEl.querySelector('#cBuy');
+    if (buyBtn) buyBtn.onclick = () => {
+      if (buy(k, s.id)) { equip(k, s.id); refreshThumbs(); AU.play('coin'); confirmEl.style.display = 'none'; render(); }
+      else { AU.play('deny'); }
+    };
+  };
   const render = () => {
     head.innerHTML = '<b>Koin kamu: <span class="coinNum">' + coins() + '</span> 🪙</b>' + (hasPortal() ? '' : ' <span class="sub">(koin lokal, belum terhubung portal)</span>');
     body.innerHTML = '';
@@ -702,9 +747,9 @@ function openShop() {
         card.innerHTML = '<img src="' + renderPreview(k, 1, s.id) + '" alt=""><div class="cn">' + esc(s.name) + '</div><div class="cp">'
           + (own ? (eq ? 'Dipakai' : 'Dimiliki') : s.price + ' 🪙') + '</div>';
         card.onclick = () => {
-          if (own) { equip(k, s.id); refreshThumbs(); AU.play('click'); render(); return; }
-          if (buy(k, s.id)) { equip(k, s.id); refreshThumbs(); AU.play('coin'); render(); }
-          else { AU.play('deny'); }
+          if (own) { equip(k, s.id); refreshThumbs(); AU.play('click'); confirmEl.style.display = 'none'; render(); return; }
+          AU.play('click');
+          showConfirm(k, s, render);
         };
         cards.appendChild(card);
       }
@@ -822,9 +867,9 @@ function renderPreview(type, lvl, skinId) {
   if (pvCache[key]) return pvCache[key];
   if (!pvR) {
     pvC = document.createElement('canvas');
-    pvC.width = 160; pvC.height = 160;
+    pvC.width = 320; pvC.height = 320;
     pvR = new THREE.WebGLRenderer({ canvas: pvC, antialias: true, alpha: true, preserveDrawingBuffer: true });
-    pvR.setPixelRatio(1); pvR.setSize(160, 160, false);
+    pvR.setPixelRatio(1); pvR.setSize(320, 320, false);
     pvR.toneMapping = THREE.ACESFilmicToneMapping;
     pvS = new THREE.Scene();
     pvS.add(new THREE.HemisphereLight('#ffffff', '#6b5a48', 1.5));
@@ -1099,6 +1144,7 @@ requestAnimationFrame(loop);
 window.TD = {
   G, simRun: (i, d) => G.simRun(i, d), step: (s) => G.step(s), THUMBS,
   camYaw: () => camYaw, setCam: (r) => { camYawT = r; }, openShop, openBoard,
+  camPitch: () => camPitch, setPitch: (v) => { camPitchT = v; }, camPos: () => camera.position.toArray(),
   bars: () => scene.children.filter(c => c.userData && c.userData.isBar).length,
   enemyObjs: () => enemyObjs.size, dyingCount: () => dying.length,
   testWin: () => { G.phase = 'won'; onWon(G.levelIdx, false); }, celebrating: () => !!celeb,
