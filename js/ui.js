@@ -50,9 +50,12 @@ export function openRadial(anchor, items, title, keys = true) {
   anchorFn = anchor;
   const n = items.length;
   const R = n > 4 ? 124 : 96;
+  radialEntries = [];
+  const isDis = (it) => (it.isDisabled ? it.isDisabled() : !!it.disabled);
   items.forEach((it, i) => {
     const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
-    const b = el('button', 'ro' + (it.disabled ? ' dis' : '') + (it.warn ? ' warn' : ''));
+    const b = el('button', 'ro' + (isDis(it) ? ' dis' : '') + (it.warn ? ' warn' : ''));
+    radialEntries.push({ b, it });
     b.style.setProperty('--ang', a + 'rad');
     b.style.setProperty('--r', R + 'px');
     b.style.setProperty('--col', it.color || '#fff');
@@ -61,11 +64,11 @@ export function openRadial(anchor, items, title, keys = true) {
       + '<span class="lbl">' + it.label + '</span>'
       + (it.cost !== undefined ? '<span class="cost' + (it.disabled ? ' no' : '') + '">' + it.cost + '</span>' : '')
       + (it.key ? '<span class="key">' + it.key + '</span>' : '');
-    b.addEventListener('pointerenter', () => showTip(it.tip || '', b));
-    b.addEventListener('pointerleave', () => hideTip());
+    b.addEventListener('pointerenter', () => { showTip(it.tip || '', b); if (it.onEnter) it.onEnter(); });
+    b.addEventListener('pointerleave', () => { hideTip(); if (it.onLeave) it.onLeave(); });
     b.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (it.disabled) { if (it.onDeny) it.onDeny(); return; }
+      if (isDis(it)) { if (it.onDeny) it.onDeny(); return; }
       it.onClick && it.onClick();
     });
     r.appendChild(b);
@@ -76,6 +79,18 @@ export function openRadial(anchor, items, title, keys = true) {
   positionRadial();
 }
 
+let radialEntries = [];
+// dipanggil tiap frame: tombol ikut menyala/mati begitu gold berubah (tanpa perlu klik ulang)
+export function refreshRadial() {
+  if (!radialOpen) return;
+  for (const { b, it } of radialEntries) {
+    const dis = it.isDisabled ? it.isDisabled() : !!it.disabled;
+    b.classList.toggle('dis', dis);
+    const c = b.querySelector('.cost');
+    if (c) c.classList.toggle('no', dis);
+  }
+}
+
 export function positionRadial() {
   if (!radialOpen || !anchorFn) return;
   const p = anchorFn();
@@ -83,12 +98,16 @@ export function positionRadial() {
   $('radial').style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
 }
 
+let closeHook = null;
+export function setCloseHook(fn) { closeHook = fn; }
 export function closeRadial() {
+  const was = radialOpen;
   radialOpen = false;
   anchorFn = null;
   radialKeys = null;
   $('radial').classList.remove('show');
   hideTip();
+  if (was && closeHook) closeHook();
 }
 export function isRadialOpen() { return radialOpen; }
 export function radialKeyHandler(key) {

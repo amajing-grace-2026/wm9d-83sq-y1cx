@@ -223,6 +223,27 @@ function towerScreen(t) {
   };
 }
 
+// ---------- area tembak: lingkaran yang menunjukkan jangkauan tower ----------
+const rangeGroup = new THREE.Group();
+rangeGroup.visible = false;
+scene.add(rangeGroup);
+const rRing = new THREE.Mesh(new THREE.RingGeometry(0.955, 1, 160), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
+rRing.rotation.x = -Math.PI / 2;
+const rDisc = new THREE.Mesh(new THREE.CircleGeometry(1, 120), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide }));
+rDisc.rotation.x = -Math.PI / 2;
+rDisc.position.y = -0.01;
+rangeGroup.add(rDisc, rRing);
+function showRange(wx, wz, rangePx, color = '#ffffff') {
+  rangeGroup.visible = true;
+  rangeGroup.position.set(wx, 0.16, wz);
+  const R = rangePx / 40;             // 40 piksel logika = 1 satuan dunia
+  rangeGroup.scale.set(R, 1, R);
+  rRing.material.color.set(color);
+  rDisc.material.color.set(color);
+}
+function hideRange() { rangeGroup.visible = false; }
+UI.setCloseHook(hideRange);
+
 let radialSpot = null, radialTower = null;
 function openBuildMenu(spot) {
   if (G.phase !== 'play' && G.phase !== 'paused') return;
@@ -233,11 +254,16 @@ function openBuildMenu(spot) {
     return {
       label: T.name, cost, thumb: THUMBS[k] && THUMBS[k][0], color: T.color, key: String(i + 1),
       disabled: G.gold < cost, warn: G.gold < cost,
+      isDisabled: () => G.gold < cost,
       tip: UI.towerTip(k, 0, G) + '<div class="tst" style="margin-top:4px">Biaya <b>' + cost + '</b> gold' + (G.gold < cost ? ' · <span style="color:#ff8a8a">kurang ' + (cost - Math.floor(G.gold)) + '</span>' : '') + '</div>',
       onClick: () => { if (G.build(k, spot)) UI.closeRadial(); },
+      onEnter: () => { const s = world.spots[spot]; showRange(s.x, s.z, T.range, T.color); },
+      onLeave: () => { const s = world.spots[spot]; showRange(s.x, s.z, 130, '#ffffff'); },
       onDeny: () => { AU.play('deny'); const s = world.spots[spot]; if (s) popAt(s.x, 1.6, s.z, 'Gold kurang', '#ff8a8a'); }
     };
   });
+  const sp = world.spots[spot];
+  showRange(sp.x, sp.z, 130, '#ffffff');
   UI.openRadial(spotScreen(spot), items, 'Pilih', true);
   AU.play('click');
 }
@@ -252,8 +278,11 @@ function openUpgradeMenu(t) {
       label: canUp ? 'Upgrade' : 'Maks', cost: canUp ? nextCost : undefined,
       thumb: THUMBS[t.type] && THUMBS[t.type][Math.min(3, t.lvl + (canUp ? 1 : 0))],
       color: '#7fffd4', key: 'U', disabled: !canUp || G.gold < nextCost,
+      isDisabled: () => t.lvl >= 3 || G.gold < TOWERS[t.type].upg[t.lvl].cost,
       tip: canUp ? UI.towerTip(t.type, t.lvl + 1, G) + '<div class="tst">Biaya <b>' + nextCost + '</b> gold</div>' : '<div class="tst">Sudah level maksimum.</div>',
       onClick: () => { if (G.upgrade(t)) UI.closeRadial(); },
+      onEnter: () => { if (canUp) { const w = worldOf(t.x, t.y); showRange(w.x, w.z, G.stats({ type: t.type, lvl: t.lvl + 1 }).range, T.color); } },
+      onLeave: () => { const w = worldOf(t.x, t.y); showRange(w.x, w.z, G.stats(t).range, T.color); },
       onDeny: () => { AU.play('deny'); }
     },
     {
@@ -267,6 +296,8 @@ function openUpgradeMenu(t) {
       onClick: () => {}
     }
   ];
+  const wt = worldOf(t.x, t.y);
+  showRange(wt.x, wt.z, G.stats(t).range, T.color);
   UI.openRadial(towerScreen(t), items, T.name + ' · Lv ' + (t.lvl + 1), true);
   AU.play('click');
 }
@@ -414,7 +445,7 @@ function onUpgrade(t) {
 
 function onSell(t, value, undo) {
   const r = towerRoots.get(t.id);
-  if (r) { shrinking.push({ root: r.root, t: 0 }); towerRoots.delete(t.id); }
+  if (r) { shrinking.push({ root: r.root, t: 0, s: towerScale(t.type) }); towerRoots.delete(t.id); }
   const w = worldOf(t.x, t.y);
   fx.burst(w.x, 0.6, w.z, ['#ffe066', '#ffffff'], 14, 4, 0.6, 0.9, 8);
   if (undo) { AU.play('undo'); popAt(w.x, 1.8, w.z, 'Dibatalkan', '#cfe6d6'); }
@@ -536,7 +567,9 @@ function onWon(idx, last) {
 }
 let celeb = null;
 let celebOrbit = 0;
-const TOWER_SCALE = 1.35;   // ukuran tower di peta
+const TOWER_SCALE = 1.1;    // ukuran tower di peta
+const TYPE_SCALE = { bomb: 0.7, sniper: 0.95 };   // meriam dibuat lebih kecil agar tidak mendominasi
+function towerScale(type) { return TOWER_SCALE * (TYPE_SCALE[type] || 1); }
 function $hudOff(off) {
   document.getElementById('hud').style.display = off ? 'none' : 'flex';
   document.getElementById('bottom').style.display = off ? 'none' : 'flex';
@@ -742,6 +775,7 @@ function loop(now) {
     if (now - (loop.uiT || 0) > 180) { loop.uiT = now; UI.setHud(G); }
   }
   UI.positionRadial();
+  UI.refreshRadial();
   requestAnimationFrame(loop);
 }
 
@@ -767,7 +801,7 @@ function syncWorld(dt) {
     if (r.popT < 1) {
       r.popT = Math.min(1, r.popT + dt / 0.45);
       const e = 1 - Math.pow(1 - r.popT, 3) + Math.sin(r.popT * Math.PI) * 0.12 * (1 - r.popT);
-      r.root.scale.setScalar(Math.max(0.01, e) * TOWER_SCALE);
+      r.root.scale.setScalar(Math.max(0.01, e) * towerScale(t.type));
     }
     const s = G.stats(t);
     const cool01 = Math.max(0, Math.min(1, (t.cool || 0) / s.cd));
@@ -785,7 +819,7 @@ function syncWorld(dt) {
     const sh = shrinking[i];
     sh.t += dt;
     const k = Math.max(0, 1 - sh.t / 0.3);
-    sh.root.scale.setScalar(Math.max(0.001, k) * TOWER_SCALE);
+    sh.root.scale.setScalar(Math.max(0.001, k) * (sh.s || TOWER_SCALE));
     if (k <= 0) { scene.remove(sh.root); shrinking.splice(i, 1); }
   }
 
@@ -864,6 +898,7 @@ function syncWorld(dt) {
       const dl = Math.hypot(p.vx, p.vy) || 1;
       po.m.lookAt(w.x + p.vx / dl, y, w.z + p.vy / dl);
     }
+    if (p.tower === 'spread' && Math.random() < 0.7) fx.puff(w.x, y, w.z, 1, '#ffc27a', 0.14);
     if (p.tower === 'frost' || p.tower === 'venom' || p.tower === 'bomb') {
       if (Math.random() < 0.5) fx.puff(w.x, y, w.z, 1, p.tower === 'frost' ? '#d8f6ff' : p.tower === 'venom' ? '#b6ff8a' : '#666', 0.16);
     }

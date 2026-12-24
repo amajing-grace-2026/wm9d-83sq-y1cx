@@ -80,11 +80,12 @@ export function human({ skin = '#ffd1a6', cloth = '#4a6cf7', trim = '#ffffff', h
   const legs = {};
   for (const side of [-1, 1]) {
     const pivot = new THREE.Group(); pivot.position.set(side * 0.12, 0.75 * scale, 0); g.add(pivot);
-    pivot.add(M(G.cap(0.09, 0.3), '#33384f', [0, -0.2, 0]));
-    pivot.add(M(G.box(0.2, 0.1, 0.28), '#222', [0, -0.42, 0.05]));
+    pivot.add(M(G.cap(0.09, 0.3), '#6b5a8f', [0, -0.2, 0]));
+    pivot.add(M(G.box(0.2, 0.1, 0.28), '#7a4e2e', [0, -0.42, 0.05]));
     legs[side < 0 ? 'L' : 'R'] = pivot;
   }
   return { g, head, torso, arms, legs, hips };
+  // (celana dan sepatu: warna lebih hangat, bukan hitam)
 }
 
 // ---------- alas tower ----------
@@ -620,7 +621,8 @@ export function buildProjectile(tower) {
   } else if (tower === 'rapid') {
     g.add(M(G.sph(0.09, 8, 6), '#fff2a8', [0, 0, 0], [0, 0, 0], [1, 1, 2.2], { em: 3 }));
   } else if (tower === 'spread') {
-    g.add(M(G.sph(0.07, 8, 6), '#ff8a4c', [0, 0, 0], [0, 0, 0], [1, 1, 1], { em: 2.5 }));
+    g.add(M(G.sph(0.14, 10, 8), '#ffb070', [0, 0, 0], [0, 0, 0], [1, 1, 1], { em: 3.2 }));
+    g.add(M(G.cap(0.05, 0.35), '#ff5fa2', [0, 0, -0.2], [Math.PI / 2, 0, 0], [1, 1, 1], { em: 2.5 }));
   } else if (tower === 'bomb') {
     g.add(M(G.sph(0.22, 12, 10), '#2a2a30', [0, 0, 0]));
     g.add(M(G.sph(0.07, 8, 6), '#ffb020', [0, 0.22, 0], [0, 0, 0], [1, 1, 1], { em: 3 }));
@@ -644,17 +646,17 @@ builders.gunner = (lvl, c) => {
   const root = new THREE.Group();
   root.add(pedestal(c.color, c.accent));
   const body = new THREE.Group(); root.add(body);
-  const h = human({ cloth: '#56643f', trim: '#2b3322', hair: '#2a2420', hat: '#3e4a2e' });
+  const h = human({ cloth: '#2f6f9a', trim: '#f2e3c4', hair: '#4a2f1d', hat: '#d9b77a' });
   body.add(h.g);
-  // rompi taktis dan kantong magazin
-  body.add(M(G.box(0.44, 0.46, 0.32), '#2e3524', [0, 1.06, 0.02]));
-  body.add(M(G.box(0.1, 0.14, 0.06), '#1d2118', [0.2, 1.0, 0.2]));
-  body.add(M(G.box(0.1, 0.14, 0.06), '#1d2118', [-0.2, 1.0, 0.2]));
+  // rompi taktis (biru baja) dan kantong magazin krem
+  body.add(M(G.box(0.44, 0.46, 0.32), '#3d86b8', [0, 1.06, 0.02]));
+  body.add(M(G.box(0.1, 0.14, 0.06), '#f2e3c4', [0.2, 1.0, 0.2]));
+  body.add(M(G.box(0.1, 0.14, 0.06), '#f2e3c4', [-0.2, 1.0, 0.2]));
   // ransel untuk tingkat tinggi
-  if (lvl >= 2) body.add(M(G.box(0.42, 0.5, 0.18), '#3b4a2a', [0, 1.1, -0.26]));
+  if (lvl >= 2) body.add(M(G.box(0.42, 0.5, 0.18), '#b8862a', [0, 1.1, -0.26]));
 
   const gun = new THREE.Group(); gun.position.set(0.08, 1.14, 0.26); body.add(gun);
-  const dark = '#1f232b', metal = '#4a515e', wood = '#7a5230';
+  const dark = '#3c4a5c', metal = '#b9c4d2', wood = '#9a6a3a';
   // rangka senapan serbu
   gun.add(M(G.box(0.13, 0.15, 0.52), dark, [0, 0, 0.22]));
   gun.add(M(G.cyl(0.032, 0.032, 0.56, 8), '#2a2f3a', [0, 0.02, 0.72], [Math.PI / 2, 0, 0]));
@@ -724,7 +726,7 @@ builders.sniper = (lvl, c) => {
   root.add(M(G.box(0.34, 0.2, 0.2), '#cdb47a', [-0.2, top + 0.32, 0.5]));
   // penembak berlutut di balik sandbag
   const body = new THREE.Group(); root.add(body);
-  const hm = human({ cloth: '#56643f', trim: '#2b3322', hair: '#2a2420', hat: '#3e4a2e', scale: 0.8 });
+  const hm = human({ cloth: '#7a4e8c', trim: '#f5e3f0', hair: '#3a2a1e', hat: '#5b3a6e', scale: 0.8 });
   hm.g.position.set(0, top + 0.02, -0.15);
   body.add(hm.g);
   // senapan bolt-action dengan teleskop
@@ -820,6 +822,48 @@ builders.mortar = (lvl, c) => {
     this.tubeG.rotation.x = -1.05 + this.recoil * 0.35;
     this.fuse.scale.setScalar(0.8 + Math.sin(performance.now() * 0.02) * 0.2);
     for (const w of this.wheels) w.rotation.x += dt * 0.15;
+  };
+  return rig;
+};
+
+// Pelontar: tiga-lima laras dengan kilatan moncong yang terlihat saat menembak
+builders.shotgun = (lvl, c) => {
+  const root = new THREE.Group();
+  root.add(pedestal(c.color, c.accent));
+  const body = new THREE.Group(); root.add(body);
+  const h = human({ cloth: '#8a4a6a', trim: '#f6d6e6', hair: '#4a2a3a', hat: '#c46a8a' });
+  body.add(h.g);
+  body.add(M(G.box(0.44, 0.46, 0.32), '#9c5a7c', [0, 1.06, 0.02]));
+  const tube = new THREE.Group(); tube.position.set(0.1, 1.12, 0.2); body.add(tube);
+  const n = [2, 3, 5, 5][lvl];
+  for (let i = 0; i < n; i++) {
+    const a = n === 2 ? (i - 0.5) * 0.25 : (i - (n - 1) / 2) * 0.18;
+    const b = new THREE.Group(); b.rotation.y = a; tube.add(b);
+    b.add(M(G.cyl(0.09, 0.1, 0.9, 10), '#b9c4d2', [0, 0, 0.5], [Math.PI / 2, 0, 0]));
+    b.add(M(G.cyl(0.12, 0.09, 0.14, 10), c.accent, [0, 0, 0.98], [Math.PI / 2, 0, 0], [1, 1, 1], { em: 0.6 }));
+  }
+  if (lvl >= 3) tube.add(M(G.sph(0.14, 10, 8), c.accent, [0, 0, 0.2], [0, 0, 0], [1, 1, 1], { em: 2 }));
+  // kilatan moncong (muncul saat menembak)
+  const flash = new THREE.Group(); flash.position.set(0, 0, 1.12); tube.add(flash);
+  const flashM = M(G.sph(0.32, 10, 8), '#ffe9a0', [0, 0, 0], [0, 0, 0], [1, 1, 1], { em: 3.5 });
+  flash.add(flashM);
+  flash.visible = false;
+  const rig = makeRig(root, { body, h, tube, gunZ: 0.2, flash: 0, flashGroup: flash });
+  rig.fire = function () { this.recoil = 1; this.flash = 1; this.fireT = 0.25; };
+  rig.update = function (dt, aim) {
+    this.recoil = Math.max(0, this.recoil - dt * 8);
+    this.flash = Math.max(0, this.flash - dt * 12);
+    if (aim !== undefined && aim !== null) {
+      let d = aim - this.yaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      this.yaw += d * Math.min(1, dt * 10);
+      this.root.rotation.y = -this.yaw + Math.PI / 2;
+    }
+    this.tube.position.z = this.gunZ - this.recoil * 0.25;
+    this.flashGroup.visible = this.flash > 0.05;
+    this.flashGroup.scale.setScalar(0.5 + this.flash * 0.9);
+    this.body.position.y = Math.sin((this.time = (this.time || 0) + dt * 2)) * 0.015;
   };
   return rig;
 };
