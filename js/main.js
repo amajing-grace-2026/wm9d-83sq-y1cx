@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { TOWERS, TOWER_KEYS, LEVELS, ELEM, ENEMY, COMBO_INFO } from './data.js';
 import { createGame } from './logic.js';
 import { buildTower, buildEnemy, buildProjectile } from './models.js';
-import { buildWorld, toW } from './world.js';
+import { buildWorld, toW, animateWorld } from './world.js';
 import { createFx } from './fx.js';
 import * as UI from './ui.js';
 import * as AU from './audio.js';
@@ -86,6 +86,13 @@ window.addEventListener('resize', fitCamera);
 fitCamera();
 
 function updateCamera(dt) {
+  if (phase === 'celebrate') {
+    celebOrbit += dt * 0.32;
+    const r = 15 + Math.sin(celebOrbit * 0.6) * 2;
+    camera.position.set(Math.sin(celebOrbit) * r, 9.5 + Math.sin(celebOrbit * 0.5) * 1.2, Math.cos(celebOrbit) * r + 2);
+    camera.lookAt(0, 1.1, 0);
+    return;
+  }
   let pos = camBase.clone().multiplyScalar(zoomK * zoomUser);
   if (phase === 'menu') {
     orbit += dt * 0.12;
@@ -122,7 +129,7 @@ const GROUND_TINT = { grass: ['#e4f7ff', '#4f7a3c', '#bfe8ff'], forest: ['#d6f2e
 function buildLevelWorld(idx) {
   if (world) { scene.remove(world.group); }
   const L = LEVELS[idx];
-  G.buildPath(L.path);
+  G.setup(idx);
   world = buildWorld(scene, L, G);
   const tint = GROUND_TINT[L.ground] || GROUND_TINT.grass;
   hemi.color.set(tint[0]); hemi.groundColor.set(tint[1]);
@@ -132,6 +139,10 @@ function buildLevelWorld(idx) {
   towerRoots.clear();
   for (const o of enemyObjs.values()) { scene.remove(o.root); scene.remove(o.hpBar); }
   enemyObjs.clear();
+  for (const d of dying) { scene.remove(d.o.root); scene.remove(d.o.hpBar); }
+  dying.length = 0;
+  for (const s of shrinking) scene.remove(s.root);
+  shrinking.length = 0;
   for (const p of projObjs.values()) scene.remove(p.m);
   projObjs.clear();
 }
@@ -459,7 +470,7 @@ function onKill(e, reward) {
   fx.burst(w.x, 0.9, w.z, [col, '#ffd34d', '#ffffff', '#ff9ad5', '#7fffd4'], 26, 5.5, 0.9, 1, 9);
   fx.ring(w.x, 0.05, w.z, col, 2.6, 0.45);
   fx.puff(w.x, 0.8, w.z, 4, '#ffffff', 0.4);
-  AU.play(Math.random() < 0.5 ? 'pop' : 'bubblePop');
+  AU.play(Math.random() < 0.6 ? 'balloon' : 'bubblePop');
   popAt(w.x, 2.0, w.z, '+' + reward, '#ffe066', true);
   UI.setHud(G);
 }
@@ -515,9 +526,53 @@ function onWaveEnd(wave, bonus) {
   UI.setHud(G);
 }
 
+// Kemenangan: 3.8-5.5 detik perayaan dulu (kamera berputar, kembang api, konfeti, tower melompat)
 function onWon(idx, last) {
+  celeb = { t: 0, max: last ? 5.5 : 3.8, idx, last, nextFw: 0, nextConf: 0, sfxT: 0 };
+  phase = 'celebrate';
+  AU.play('victory');
+  UI.banner(last ? 'SELESAI SEMUA!' : 'MENANG!', '#ffe066');
+  $hudOff(true);
+}
+let celeb = null;
+let celebOrbit = 0;
+const TOWER_SCALE = 1.35;   // ukuran tower di peta
+function $hudOff(off) {
+  document.getElementById('hud').style.display = off ? 'none' : 'flex';
+  document.getElementById('bottom').style.display = off ? 'none' : 'flex';
+}
+const FW_COLS = [['#ffe066', '#ffffff', '#ffb020'], ['#7fffd4', '#ffffff', '#4fc3f7'], ['#ff7ab0', '#ffe066', '#ffffff'], ['#b98cff', '#7fd8ff', '#ffffff']];
+function updateCelebrate(dt) {
+  celeb.t += dt;
+  celeb.nextFw -= dt;
+  celeb.nextConf -= dt;
+  celeb.sfxT -= dt;
+  if (celeb.nextFw <= 0) {
+    celeb.nextFw = 0.22 + Math.random() * 0.35;
+    const x = (Math.random() - 0.5) * 18, z = (Math.random() - 0.5) * 11, y = 4.2 + Math.random() * 2.2;
+    const cols = FW_COLS[(Math.random() * FW_COLS.length) | 0];
+    fx.burst(x, y, z, cols, 44, 6.5, 1.3, 1.5, 4.5);
+    fx.ring(x, y, z, cols[0], 4.5, 0.7);
+    fx.burst(x, y, z, [cols[1]], 10, 2, 0.5, 0.8, 1);
+    if (celeb.sfxT <= 0) { celeb.sfxT = 0.45; AU.play('firework'); }
+  }
+  if (celeb.nextConf <= 0) {
+    celeb.nextConf = 0.05;
+    for (let i = 0; i < 3; i++) {
+      const cols = FW_COLS[(Math.random() * FW_COLS.length) | 0];
+      fx.burst((Math.random() - 0.5) * 22, 10, (Math.random() - 0.5) * 14, cols, 1, 0.8, 2.8, 1.1, 2.2);
+    }
+  }
+  if (celeb.t >= celeb.max) {
+    const c = celeb;
+    celeb = null;
+    phase = 'won';
+    finishWin(c.idx, c.last);
+  }
+}
+
+function finishWin(idx, last) {
   phase = last ? 'gameWon' : 'won';
-  AU.play('win');
   const prog = loadProgress();
   if (idx + 1 > prog.unlocked) prog.unlocked = Math.min(LEVELS.length - 1, idx + 1);
   saveProgress(prog);
@@ -677,6 +732,7 @@ function loop(now) {
     const n = Math.max(1, Math.ceil(sim / (1 / 30)));
     for (let i = 0; i < n; i++) G.update(sim / n);
   }
+  if (celeb) updateCelebrate(dt);
   syncWorld(dt);
   updateCamera(dt);
   fx.update(dt);
@@ -691,6 +747,7 @@ function loop(now) {
 
 function syncWorld(dt) {
   if (!world) return;
+  animateWorld(world, performance.now() / 1000);
   // spot berdenyut dan sorot saat disentuh
   const tm = performance.now() / 1000;
   world.spots.forEach((s, i) => {
@@ -710,22 +767,34 @@ function syncWorld(dt) {
     if (r.popT < 1) {
       r.popT = Math.min(1, r.popT + dt / 0.45);
       const e = 1 - Math.pow(1 - r.popT, 3) + Math.sin(r.popT * Math.PI) * 0.12 * (1 - r.popT);
-      r.root.scale.setScalar(Math.max(0.01, e));
+      r.root.scale.setScalar(Math.max(0.01, e) * TOWER_SCALE);
     }
     const s = G.stats(t);
     const cool01 = Math.max(0, Math.min(1, (t.cool || 0) / s.cd));
     r.update(dt, t.aim, cool01);
+    if (celeb) {
+      // tower melompat dan berputar saat merayakan kemenangan
+      r.celebT = (r.celebT || 0) + dt;
+      r.root.position.y = Math.abs(Math.sin(r.celebT * 7 + t.x * 0.3)) * 0.55;
+      r.root.rotation.y += dt * 2.4;
+    } else if (r.root.position.y !== 0) {
+      r.root.position.y = 0;
+    }
   }
   for (let i = shrinking.length - 1; i >= 0; i--) {
     const sh = shrinking[i];
     sh.t += dt;
     const k = Math.max(0, 1 - sh.t / 0.3);
-    sh.root.scale.setScalar(Math.max(0.001, k));
+    sh.root.scale.setScalar(Math.max(0.001, k) * TOWER_SCALE);
     if (k <= 0) { scene.remove(sh.root); shrinking.splice(i, 1); }
   }
 
   // musuh
+  // musuh yang sudah mati tidak boleh dibuat ulang (penyebab life bar tertinggal)
+  const aliveIds = new Set();
   for (const e of G.enemies) {
+    if (e.dead) continue;
+    aliveIds.add(e.id);
     let o = enemyObjs.get(e.id);
     if (!o) { onSpawn(e); o = enemyObjs.get(e.id); if (!o) continue; }
     const w = worldOf(e.x, e.y);
@@ -760,6 +829,11 @@ function syncWorld(dt) {
     o.hpBar.userData.fg.position.x = -0.43 * (1 - frac);
     o.hpBar.userData.fg.material.color.set(frac > 0.5 ? '#6fff7a' : frac > 0.25 ? '#ffd34d' : '#ff5a4d');
     o.hpBar.visible = frac < 1 || o.hitCount > 0;
+  }
+
+  // pembersihan: objek musuh yang tidak ada lagi di logika ikut dihapus beserta life bar-nya
+  for (const [id, o] of enemyObjs) {
+    if (!aliveIds.has(id)) { scene.remove(o.root); scene.remove(o.hpBar); enemyObjs.delete(id); }
   }
 
   // peluru
@@ -835,6 +909,9 @@ requestAnimationFrame(loop);
 // hook untuk uji
 window.TD = {
   G, simRun: (i, d) => G.simRun(i, d), step: (s) => G.step(s), THUMBS,
+  bars: () => scene.children.filter(c => c.userData && c.userData.isBar).length,
+  enemyObjs: () => enemyObjs.size, dyingCount: () => dying.length,
+  testWin: () => { G.phase = 'won'; onWon(G.levelIdx, false); }, celebrating: () => !!celeb,
   spotXY: (i) => spotScreen(i)(), towerXY: (id) => { const t = G.towers.find(x => x.id === id); return t ? towerScreen(t)() : null; },
   get phase() { return phase; }, state: () => ({ gold: G.gold, lives: G.lives, phase, towers: G.towers.length, enemies: G.enemies.length, fx: fx.counts() })
 };

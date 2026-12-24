@@ -1,4 +1,4 @@
-// Logika game: aturan, gelombang, tembakan, kerusakan, kombinasi elemen.
+// Logika game: aturan, gelombang, tembakan, kerusakan, kombinasi elemen, banyak jalur.
 // Tidak tahu apa-apa soal tampilan. Mengirim event lewat objek `ev` supaya renderer bisa bereaksi.
 import { TOWERS, ENEMY, DIFF, LEVELS } from './data.js';
 
@@ -9,30 +9,39 @@ export function createGame(ev) {
     gold: 0, lives: 0, waveNo: 0, totalWaves: 0, waveTotal: 0,
     towers: [], enemies: [], projs: [], spawnQ: [], spawnT: 0, waveActive: false,
     phase: 'menu', speed: 1, time: 0, lastBuild: null, ids: 1,
-    segs: [], pathLen: 0, simMode: false
+    paths: [], segs: [], spots: [], pathLen: 0, simMode: false
   };
 
   const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
 
-  function buildPath(pts) {
-    G.segs = []; G.pathLen = 0;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
-      const len = dist(x1, y1, x2, y2);
-      G.segs.push({ x1, y1, x2, y2, start: G.pathLen, len });
-      G.pathLen += len;
-    }
+  // ---------- jalur ----------
+  function buildPaths(list) {
+    G.paths = list.map(pts => {
+      const segs = [];
+      let len = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+        const l = dist(x1, y1, x2, y2);
+        segs.push({ x1, y1, x2, y2, start: len, len: l });
+        len += l;
+      }
+      return { pts, segs, len };
+    });
+    G.segs = [].concat(...G.paths.map(p => p.segs));
+    G.pathLen = Math.max(...G.paths.map(p => p.len));
   }
-  G.buildPath = buildPath;
+  G.buildPaths = buildPaths;
 
-  function posAt(d) {
-    for (const s of G.segs) {
+  // posisi di jalur ke-lane pada jarak d
+  function posAt(lane, d) {
+    const P = G.paths[lane];
+    for (const s of P.segs) {
       if (d <= s.start + s.len) {
         const t = (d - s.start) / s.len;
         return { x: s.x1 + (s.x2 - s.x1) * t, y: s.y1 + (s.y2 - s.y1) * t, dx: (s.x2 - s.x1) / s.len, dy: (s.y2 - s.y1) / s.len };
       }
     }
-    const l = G.segs[G.segs.length - 1];
+    const l = P.segs[P.segs.length - 1];
     return { x: l.x2, y: l.y2, dx: 1, dy: 0 };
   }
   G.posAt = posAt;
@@ -49,6 +58,35 @@ export function createGame(ev) {
     return best;
   }
   G.distToPath = distToPath;
+
+  // titik bangun dibuat otomatis dari peta: kisi dengan sedikit acak (tetap per level)
+  function genSpots(idx, paths) {
+    let seed = idx * 131 + 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const cand = [];
+    for (let y = 46; y <= 600; y += 74) {
+      for (let x = 46; x <= 914; x += 74) {
+        const px = x + (rnd() - 0.5) * 30, py = y + (rnd() - 0.5) * 30;
+        if (distToPath(px, py) < 62) continue;
+        if (paths.some(p => dist(px, py, p.pts[0][0], p.pts[0][1]) < 96)) continue;
+        cand.push([Math.round(px), Math.round(py)]);
+      }
+    }
+    const out = [];
+    for (const c of cand) {
+      if (out.every(o => dist(o[0], o[1], c[0], c[1]) >= 96)) out.push(c);
+      if (out.length >= 22) break;
+    }
+    return out;
+  }
+
+  // Siapkan level (jalur dan titik) tanpa mengubah fase permainan
+  G.setup = (idx) => {
+    G.levelIdx = idx;
+    G.level = LEVELS[idx];
+    buildPaths(G.level.paths);
+    G.spots = genSpots(idx, G.paths);
+  };
 
   // Statistik tower = dasar + semua upgrade yang sudah dibeli
   function stats(t) {
@@ -68,10 +106,12 @@ export function createGame(ev) {
   G.stats = stats;
   G.sellValue = (t) => Math.floor(TOWERS[t.type].cost * 0.5);
 
+  // ---------- gelombang ----------
   function makeWave(w) {
     const L = G.levelIdx, dk = DIFF[G.diffKey], lv = G.level;
-    const n = 5 + Math.round(w * 1.6) + Math.floor(L / 2) + (lv.extra || 0);
+    const n = Math.round((5 + 1.8 * w) * dk.mult) + Math.floor(L / 2) + (lv.extra || 0);
     const hpBase = (20 + 7 * w) * (1 + 0.07 * L) * dk.hp * (lv.hpMul || 1);
+    const lanes = G.paths.length;
     const list = [];
     let at = 1.0;
     for (let i = 0; i < n; i++) {
@@ -80,8 +120,11 @@ export function createGame(ev) {
       if (w >= 3 && i % 5 === 4) kind = 'tank';
       if (w === G.totalWaves && i === n - 1) kind = 'boss';
       const E = ENEMY[kind];
-      list.push({ kind, hp: Math.round(hpBase * E.hp), spd: E.spd * (1 + 0.01 * Math.min(w, 15)), reward: E.reward + Math.floor(w / 3), at });
-      at += kind === 'runner' ? 0.6 : 0.9;
+      list.push({
+        kind, hp: Math.round(hpBase * E.hp), spd: E.spd * (1 + 0.01 * Math.min(w, 15)),
+        reward: E.reward + Math.floor(w / 3), at, lane: (i + w) % lanes
+      });
+      at += (kind === 'runner' ? 0.6 : 0.9) * (lanes > 1 ? 1.25 : 1);
     }
     return list;
   }
@@ -95,14 +138,12 @@ export function createGame(ev) {
   };
 
   G.loadLevel = (idx, dk) => {
-    G.levelIdx = idx;
-    G.level = LEVELS[idx];
+    G.setup(idx);
     G.diffKey = dk || G.diffKey;
-    buildPath(G.level.path);
     G.totalWaves = G.level.waves;
     G.gold = Math.round((160 + 12 * idx) * DIFF[G.diffKey].gold);
     G.lives = G.level.lives + DIFF[G.diffKey].lives;
-    G.waveNo = 0; G.waveTotal = 0;
+    G.waveNo = 0; G.waveTotal = 0; G.leaks = {};
     G.towers = []; G.enemies = []; G.projs = []; G.spawnQ = []; G.spawnT = 0;
     G.waveActive = false; G.speed = 1; G.phase = 'play'; G.lastBuild = null;
     emit('level', { idx });
@@ -120,6 +161,7 @@ export function createGame(ev) {
     return true;
   };
 
+  // ---------- bangun / upgrade / jual ----------
   G.build = (type, spot) => {
     if (G.phase !== 'play' && G.phase !== 'paused') return false;
     if (spot === null || spot === undefined) return false;
@@ -127,7 +169,7 @@ export function createGame(ev) {
     const cost = TOWERS[type].cost;
     if (G.gold < cost) { emit('deny', { spot, why: 'gold' }); return false; }
     G.gold -= cost;
-    const [x, y] = G.level.spots[spot];
+    const [x, y] = G.spots[spot];
     const t = { id: G.ids++, type, lvl: 0, x, y, spot, cool: 0, aim: 0 };
     G.towers.push(t);
     G.lastBuild = { tower: t, cost };
@@ -164,6 +206,7 @@ export function createGame(ev) {
     emit('undo', { tower: t });
   };
 
+  // ---------- kerusakan ----------
   function applyHit(e, dmg, elem, fx, src) {
     if (e.dead) return;
     const E = ENEMY[e.kind];
@@ -346,15 +389,17 @@ export function createGame(ev) {
       if (e.frozenT > 0) mult = 0;
       else if (e.slowT > 0) mult = 1 - e.slowA;
       e.d += e.spd * mult * dt;
-      if (e.d >= G.pathLen) {
+      if (e.d >= G.paths[e.lane].len) {
         e.dead = true;
         const pen = ENEMY[e.kind].lives;
         G.lives -= pen;
+        G.leaks = G.leaks || {};
+        G.leaks[e.lane] = (G.leaks[e.lane] || 0) + 1;
         emit('leak', { enemy: e, pen });
         if (G.lives <= 0) { gameOver(); return; }
         continue;
       }
-      const p = posAt(e.d);
+      const p = posAt(e.lane, e.d);
       e.x = p.x; e.y = p.y; e.dirX = p.dx; e.dirY = p.dy;
     }
     G.enemies = G.enemies.filter(e => !e.dead);
@@ -377,9 +422,10 @@ export function createGame(ev) {
     while (G.spawnQ.length && G.spawnQ[0].at <= G.spawnT) {
       const s = G.spawnQ.shift();
       const E = ENEMY[s.kind];
+      const p0 = G.paths[s.lane].pts[0];
       const e = {
         id: G.ids++, kind: s.kind, hp: s.hp, maxHp: s.hp, spd: s.spd, reward: s.reward, r: E.r,
-        d: 0, x: G.segs[0].x1, y: G.segs[0].y1, dirX: 1, dirY: 0,
+        lane: s.lane, d: 0, x: p0[0], y: p0[1], dirX: 1, dirY: 0,
         slowT: 0, slowA: 0, frozenT: 0, poison: [], burnT: 0, burnDps: 0, dead: false, age: 0
       };
       G.enemies.push(e);
@@ -405,29 +451,34 @@ export function createGame(ev) {
     G.simMode = true;
     G.loadLevel(idx, dk);
     const order = ['arrow', 'rapid', 'frost', 'bolt', 'venom', 'spread', 'bomb', 'sniper'];
-    const target = Math.min(G.level.spots.length, 6 + Math.floor(idx / 2));
+    const target = Math.min(G.spots.length, 7 + Math.floor(idx / 2));
     let t = 0, dt = 1 / 30, lastAct = -9, lastWave = -9, nextType = 0, guard = 0;
+    const log = [];
     while (G.phase === 'play' && guard++ < 40000) {
       t += dt;
-      if (!G.waveActive && G.waveNo < G.totalWaves && t - lastWave > 3) { G.startWave(); lastWave = t; }
+      if (!G.waveActive && G.waveNo < G.totalWaves && t - lastWave > 3) { G.startWave(); lastWave = t; log.push('w' + G.waveNo + ':' + G.lives + ':' + G.towers.length + ':' + Math.round(G.gold)); }
       if (t - lastAct >= 0.5) {
         lastAct = t;
         if (G.towers.length < target) {
-          const type = order[nextType % order.length];
+          let type = null;
+          for (let k = 0; k < order.length; k++) {
+            const c = order[(nextType + k) % order.length];
+            if (G.gold >= TOWERS[c].cost) { type = c; break; }
+          }
           let free = -1, bestCov = -1;
-          G.level.spots.forEach((_, i) => {
+          G.spots.forEach((sp, i) => {
             if (G.towers.some(tw => tw.spot === i)) return;
             let c = 0;
             for (const s of G.segs) {
               const n = Math.ceil(s.len / 8);
               for (let k = 0; k <= n; k++) {
                 const x = s.x1 + (s.x2 - s.x1) * k / n, y = s.y1 + (s.y2 - s.y1) * k / n;
-                if (dist(G.level.spots[i][0], G.level.spots[i][1], x, y) <= 130) c++;
+                if (dist(sp[0], sp[1], x, y) <= 130) c++;
               }
             }
             if (c > bestCov) { bestCov = c; free = i; }
           });
-          if (free >= 0 && G.gold >= TOWERS[type].cost) { G.build(type, free); nextType++; }
+          if (type && free >= 0) { G.build(type, free); nextType++; }
         } else {
           let best = null, bc = Infinity;
           for (const tw of G.towers) {
@@ -441,7 +492,7 @@ export function createGame(ev) {
       G.update(dt);
     }
     const menang = G.phase === 'won' || G.phase === 'gameWon';
-    return { lvl: idx + 1, diff: dk, hasil: menang ? 'MENANG' : G.phase === 'over' ? 'KALAH' : 'TIDAK SELESAI', nyawaSisa: G.lives, wave: G.waveNo + '/' + G.totalWaves, tower: G.towers.length };
+    return { lvl: idx + 1, diff: dk, hasil: menang ? 'MENANG' : G.phase === 'over' ? 'KALAH' : 'TIDAK SELESAI', nyawaSisa: G.lives, wave: G.waveNo + '/' + G.totalWaves, tower: G.towers.length, spots: G.spots.length, log: log.join(' '), bocor: JSON.stringify(G.leaks || {}) };
   };
 
   return G;

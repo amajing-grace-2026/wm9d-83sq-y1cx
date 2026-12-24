@@ -60,6 +60,35 @@ function noise({ dur = 0.2, vol = 0.3, when = 0, filter = 'bandpass', f = 1200, 
 }
 
 export const SFX = {
+  // fanfare kemenangan: arpeggio cerah, akor tebal, drum, simbal, dan kilau
+  victory() {
+    const notes = [523, 659, 784, 1046, 784, 1046, 1318];
+    notes.forEach((f, i) => {
+      tone({ type: 'sawtooth', f0: f, f1: f, dur: 0.34, vol: 0.13, when: i * 0.11, filter: { f: 2400 } });
+      tone({ type: 'triangle', f0: f * 2, f1: f * 2, dur: 0.3, vol: 0.06, when: i * 0.11 });
+    });
+    const chord = [523, 659, 784, 1046];
+    chord.forEach(f => tone({ type: 'sawtooth', f0: f, f1: f * 1.003, dur: 2.2, vol: 0.09, when: 0.92, filter: { f: 1800 } }));
+    chord.forEach(f => tone({ type: 'triangle', f0: f * 0.5, f1: f * 0.5, dur: 2.2, vol: 0.12, when: 0.92 }));
+    [0, 0.92, 1.85].forEach(w => { tone({ type: 'sine', f0: 160, f1: 40, dur: 0.3, vol: 0.7, when: w }); });
+    [0.92, 1.36, 1.85, 2.3].forEach(w => noise({ dur: 0.16, vol: 0.35, when: w, f: 1700, q: 0.8, filter: 'bandpass' }));
+    noise({ dur: 1.8, vol: 0.22, when: 0.92, f: 7000, filter: 'highpass' });
+    for (let i = 0; i < 12; i++) tone({ type: 'sine', f0: 1800 + i * 260, f1: 2600 + i * 260, dur: 0.09, vol: 0.05, when: 1.0 + i * 0.09 });
+  },
+  firework() {
+    tone({ type: 'sine', f0: 260, f1: 1300, dur: 0.22, vol: 0.18 });
+    noise({ dur: 0.5, vol: 0.5, f: 3200, q: 0.7, filter: 'highpass', when: 0.24 });
+    noise({ dur: 0.9, vol: 0.4, f: 900, filter: 'lowpass', sweep: 120, when: 0.24 });
+  },
+  sparkle() {
+    tone({ type: 'sine', f0: 1500, f1: 3600, dur: 0.35, vol: 0.09 });
+  },
+  // suara meletus balon: pop kecil yang renyah
+  balloon() {
+    tone({ type: 'sine', f0: 700, f1: 1800, dur: 0.05, vol: 0.4 });
+    noise({ dur: 0.07, vol: 0.85, f: 3600, q: 0.6, filter: 'highpass' });
+    tone({ type: 'sine', f0: 1100, f1: 220, dur: 0.18, vol: 0.4, when: 0.02 });
+  },
   // balon meletus: letupan singkat + "plop" yang turun cepat
   pop() {
     noise({ dur: 0.09, vol: 0.9, f: 2400, q: 0.8, filter: 'highpass' });

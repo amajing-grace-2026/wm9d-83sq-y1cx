@@ -13,7 +13,7 @@ export function initUI() {
 }
 
 export function setHud(G) {
-  const inMenu = G.phase === 'menu';
+  const inMenu = G.phase === 'menu' || G.phase === 'won' || G.phase === 'gameWon' || G.phase === 'over';
   $('hud').style.display = inMenu ? 'none' : 'flex';
   $('bottom').style.display = inMenu ? 'none' : 'flex';
   const lv = G.level;

@@ -8,11 +8,21 @@ GRAD.minFilter = THREE.NearestFilter;
 GRAD.magFilter = THREE.NearestFilter;
 GRAD.needsUpdate = true;
 
+// mode realistis (PBR) dipakai untuk tower; monster tetap kartun
+let REAL = false;
 const matCache = new Map();
 export function mat(color, em = 0, emCol) {
-  const key = color + '|' + em + '|' + (emCol || '');
+  const key = (REAL ? 'R' : 'T') + color + '|' + em + '|' + (emCol || '');
   if (matCache.has(key)) return matCache.get(key);
-  const m = new THREE.MeshToonMaterial({ color, gradientMap: GRAD });
+  let m;
+  if (REAL) {
+    const c = new THREE.Color(color);
+    const lum = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
+    const metal = lum < 0.28 ? 0.55 : 0.08;
+    m = new THREE.MeshStandardMaterial({ color, roughness: lum < 0.28 ? 0.42 : 0.62, metalness: metal });
+  } else {
+    m = new THREE.MeshToonMaterial({ color, gradientMap: GRAD });
+  }
   if (em > 0) { m.emissive = new THREE.Color(emCol || color); m.emissiveIntensity = em; }
   matCache.set(key, m);
   return m;
@@ -481,7 +491,9 @@ builders.sniper = (lvl, c) => {
 
 export function buildTower(type, lvl) {
   const c = TOWERS[type];
-  const rig = builders[c.char](lvl, c);
+  REAL = true;
+  let rig;
+  try { rig = builders[c.char](lvl, c); } finally { REAL = false; }
   rig.type = type; rig.lvl = lvl;
   rig.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return rig;
@@ -578,7 +590,10 @@ export function buildEnemy(kind) {
   const hpBar = makeHpBar();
   hpBar.position.y = kind === 'boss' ? 2.1 : kind === 'tank' ? 1.45 : 1.25;
   root.add(hpBar);
-  root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  // bayangan untuk badan musuh saja. Life bar TIDAK boleh membuat bayangan:
+  // bayangan bar yang melayang jatuh di jalur dan tampak seperti bar yang tertinggal.
+  root.traverse(o => { if (o.isMesh && !(o.parent && o.parent.userData.isBar)) { o.castShadow = true; o.receiveShadow = true; } });
+  hpBar.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
   return { root, body, legs, eyes, bodyMesh, hpBar, col, kind, walk: Math.random() * 6,
     squash: 0, flash: 0, baseY: 0 };
 }
@@ -591,6 +606,7 @@ function makeHpBar() {
   g.add(bg); g.add(fg);
   g.userData.fg = fg;
   g.renderOrder = 10;
+  g.userData.isBar = true;
   return g;
 }
 
@@ -620,5 +636,192 @@ export function buildProjectile(tower) {
   g.traverse(o => { if (o.isMesh) o.castShadow = false; });
   return g;
 }
+
+// ======================= versi realistis (menimpa builder lama) =======================
+
+// Penembak: prajurit dengan senapan serbu, rompi, helm. Makin tinggi tingkat, makin lengkap.
+builders.gunner = (lvl, c) => {
+  const root = new THREE.Group();
+  root.add(pedestal(c.color, c.accent));
+  const body = new THREE.Group(); root.add(body);
+  const h = human({ cloth: '#56643f', trim: '#2b3322', hair: '#2a2420', hat: '#3e4a2e' });
+  body.add(h.g);
+  // rompi taktis dan kantong magazin
+  body.add(M(G.box(0.44, 0.46, 0.32), '#2e3524', [0, 1.06, 0.02]));
+  body.add(M(G.box(0.1, 0.14, 0.06), '#1d2118', [0.2, 1.0, 0.2]));
+  body.add(M(G.box(0.1, 0.14, 0.06), '#1d2118', [-0.2, 1.0, 0.2]));
+  // ransel untuk tingkat tinggi
+  if (lvl >= 2) body.add(M(G.box(0.42, 0.5, 0.18), '#3b4a2a', [0, 1.1, -0.26]));
+
+  const gun = new THREE.Group(); gun.position.set(0.08, 1.14, 0.26); body.add(gun);
+  const dark = '#1f232b', metal = '#4a515e', wood = '#7a5230';
+  // rangka senapan serbu
+  gun.add(M(G.box(0.13, 0.15, 0.52), dark, [0, 0, 0.22]));
+  gun.add(M(G.cyl(0.032, 0.032, 0.56, 8), '#2a2f3a', [0, 0.02, 0.72], [Math.PI / 2, 0, 0]));
+  gun.add(M(G.box(0.12, 0.12, 0.32), dark, [0, -0.01, 0.56]));          // handguard
+  gun.add(M(G.cyl(0.045, 0.04, 0.1, 8), dark, [0, 0.02, 1.02], [Math.PI / 2, 0, 0])); // peredam
+  gun.add(M(G.box(0.08, 0.3, 0.1), metal, [0, -0.2, 0.2], [0.25, 0, 0]));           // magazin
+  gun.add(M(G.box(0.07, 0.2, 0.08), dark, [0, -0.17, -0.03], [-0.32, 0, 0]));       // pegangan
+  gun.add(M(G.box(0.1, 0.16, 0.4), wood, [0, -0.01, -0.4]));                        // kunci belakang
+  gun.add(M(G.box(0.02, 0.08, 0.02), dark, [0, 0.11, 0.98]));                       // front sight
+  gun.add(M(G.box(0.05, 0.05, 0.04), dark, [0, 0.11, 0.1]));                        // rear sight
+  if (lvl >= 1) {
+    gun.add(M(G.cyl(0.05, 0.05, 0.24, 10), '#1b1f27', [0, 0.14, 0.2]));            // teleskop
+    gun.add(M(G.sph(0.045, 8, 6), '#7fd8ff', [0, 0.14, 0.33], [0, 0, 0], [1, 1, 1], { em: 1.6 }));
+  }
+  if (lvl >= 2) {
+    gun.add(M(G.cyl(0.018, 0.018, 0.42, 6), metal, [-0.1, -0.16, 0.7], [0.15, 0, 0.3]));
+    gun.add(M(G.cyl(0.018, 0.018, 0.42, 6), metal, [0.1, -0.16, 0.7], [0.15, 0, -0.3]));
+  }
+  // tingkat 3: gatling 6 laras yang berputar saat menembak
+  let spinner = null;
+  if (lvl >= 3) {
+    gun.children.forEach(ch => { if (ch.isMesh) ch.visible = ch.geometry.type !== 'CylinderGeometry' || true; });
+    spinner = new THREE.Group(); spinner.position.set(0, 0.02, 0.98); gun.add(spinner);
+    spinner.add(M(G.cyl(0.19, 0.19, 0.22, 16), '#b8862a', [0, 0, 0], [Math.PI / 2, 0, 0], [1, 1, 1], { em: 0.2 }));
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * Math.PI * 2;
+      spinner.add(M(G.cyl(0.03, 0.03, 0.8, 6), '#2a2f3a', [Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0.42], [Math.PI / 2, 0, 0]));
+    }
+  }
+  const muzzle = M(G.sph(0.15, 10, 8), '#fff2a8', [0, 0.02, 1.1], [0, 0, 0], [1, 1, 1], { em: 3 });
+  muzzle.visible = false; gun.add(muzzle);
+  const rig = makeRig(root, { body, h, gun, spinner, muzzle, gunZ: 0.26 });
+  rig.update = function (dt, aim) {
+    this.recoil = Math.max(0, this.recoil - dt * 12);
+    this.flash = Math.max(0, this.flash - dt * 14);
+    if (aim !== undefined && aim !== null) {
+      let d = aim - this.yaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      this.yaw += d * Math.min(1, dt * 12);
+      this.root.rotation.y = -this.yaw + Math.PI / 2;
+    }
+    this.gun.position.z = this.gunZ - this.recoil * 0.1;
+    this.gun.rotation.x = -this.recoil * 0.08;
+    if (this.spinner) this.spinner.rotation.z += dt * (this.fireT > 0 ? 30 : 1.5);
+    this.fireT = Math.max(0, this.fireT - dt);
+    this.muzzle.visible = this.flash > 0.05;
+    this.muzzle.scale.setScalar(0.6 + this.flash * 0.8);
+    this.body.position.y = Math.abs(Math.sin((this.time = (this.time || 0) + dt * 3))) * 0.02;
+  };
+  return rig;
+};
+
+// Penembak Jitu: menara kayu, sandbag, dan senapan bolt-action dengan teleskop
+builders.sniper = (lvl, c) => {
+  const root = new THREE.Group();
+  root.add(pedestal(c.color, c.accent));
+  const h = 1.2 + 0.2 * lvl;
+  const top = 0.3 + h;
+  // kaki menara kayu
+  for (const [x, z] of [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]]) root.add(M(G.box(0.12, h, 0.12), '#7a5230', [x, 0.3 + h / 2, z]));
+  // geladak dan tangga
+  root.add(M(G.box(1.15, 0.1, 1.15), '#9a6b3a', [0, top, 0]));
+  root.add(M(G.box(0.14, 0.14, 0.9), '#6a4424', [0.55, 0.3 + h * 0.4, 0.2]));
+  // sandbag di depan
+  for (let i = 0; i < 4; i++) root.add(M(G.box(0.34, 0.2, 0.2), '#d8c18a', [-0.5 + i * 0.34, top + 0.15, 0.5], [0, 0, 0]));
+  root.add(M(G.box(0.34, 0.2, 0.2), '#cdb47a', [-0.2, top + 0.32, 0.5]));
+  // penembak berlutut di balik sandbag
+  const body = new THREE.Group(); root.add(body);
+  const hm = human({ cloth: '#56643f', trim: '#2b3322', hair: '#2a2420', hat: '#3e4a2e', scale: 0.8 });
+  hm.g.position.set(0, top + 0.02, -0.15);
+  body.add(hm.g);
+  // senapan bolt-action dengan teleskop
+  const rifle = new THREE.Group(); rifle.position.set(0.02, top + 0.45, 0.2); body.add(rifle);
+  rifle.add(M(G.box(0.12, 0.16, 0.9), '#6b4a2a', [0, 0, -0.1]));
+  rifle.add(M(G.cyl(0.028, 0.028, 1.25, 8), '#2a2f3a', [0, 0.05, 0.85], [Math.PI / 2, 0, 0]));
+  rifle.add(M(G.cyl(0.065, 0.065, 0.5, 10), '#15181f', [0, 0.17, 0.32]));
+  rifle.add(M(G.cyl(0.075, 0.075, 0.04, 10), '#15181f', [0, 0.17, 0.58], [Math.PI / 2, 0, 0]));
+  rifle.add(M(G.cyl(0.05, 0.05, 0.03, 10), c.accent, [0, 0.17, -0.02], [Math.PI / 2, 0, 0], [1, 1, 1], { em: 2 }));
+  rifle.add(M(G.cyl(0.02, 0.02, 0.12, 6), '#2a2f3a', [0, -0.03, 0.4], [0, 0, 0]));
+  rifle.add(M(G.cyl(0.04, 0.035, 0.12, 8), '#1f232b', [0, 0.02, 1.52], [Math.PI / 2, 0, 0]));   // peredam
+  // bipod
+  rifle.add(M(G.cyl(0.014, 0.014, 0.3, 6), '#2a2f3a', [-0.06, -0.15, 0.8], [0.25, 0, 0.3]));
+  rifle.add(M(G.cyl(0.014, 0.014, 0.3, 6), '#2a2f3a', [0.06, -0.15, 0.8], [0.25, 0, -0.3]));
+  // tingkat lanjut: teleskop pengamat, tiang bendera, lampu sinyal
+  if (lvl >= 1) root.add(M(G.cyl(0.06, 0.08, 0.5, 8), '#3a3f4a', [-0.45, top + 0.35, -0.42], [0, 0, 0.2]));
+  if (lvl >= 2) root.add(M(G.box(0.8, 0.06, 0.8), '#3d5a2a', [0, top + 0.9, 0], [0.2, 0, 0], [1, 1, 1]));  // jaring kamuflase
+  if (lvl >= 3) {
+    root.add(M(G.cyl(0.025, 0.025, 1.2, 6), '#cfd3da', [0.7, top + 0.6, -0.6]));
+    root.add(M(G.box(0.5, 0.28, 0.02), c.accent, [0.95, top + 1.05, -0.6], [0, 0, 0], [1, 1, 1], { em: 0.6 }));
+  }
+  const rig = makeRig(root, { body, rifle, recoilZ: 0 });
+  rig.update = function (dt, yaw) {
+    this.recoil = Math.max(0, this.recoil - dt * 6);
+    if (yaw !== undefined && yaw !== null) {
+      let d = yaw - this.yaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      this.yaw += d * Math.min(1, dt * 8);
+      this.root.rotation.y = -this.yaw + Math.PI / 2;
+    }
+    this.rifle.position.z = 0.2 - this.recoil * 0.12;
+    this.rifle.rotation.x = -this.recoil * 0.05;
+  };
+  return rig;
+};
+
+// Meriam: mortir pada kereta roda berjari-jari, tabung bercincin, peti amunisi
+builders.mortar = (lvl, c) => {
+  const root = new THREE.Group();
+  root.add(pedestal(c.color, c.accent));
+  const cart = new THREE.Group(); cart.position.y = 0.3; root.add(cart);
+  // pelat dasar dan kereta
+  cart.add(M(G.cyl(0.62, 0.62, 0.08, 20), '#4a4f58', [0, 0.06, 0]));
+  cart.add(M(G.box(1.5, 0.12, 0.7), '#6b4a2a', [0, 0.5, 0]));
+  cart.add(M(G.box(1.5, 0.05, 0.8), '#8a5f35', [0, 0.58, 0]));
+  cart.add(M(G.cyl(0.05, 0.05, 1.7, 8), '#2a2f38', [0, 0.36, 0], [0, 0, Math.PI / 2]));
+  // roda berjari-jari
+  const wheels = [];
+  for (const x of [-0.78, 0.78]) {
+    const w = new THREE.Group(); w.position.set(x, 0.36, 0); cart.add(w);
+    w.add(M(G.cyl(0.36, 0.36, 0.14, 20), '#1f2228', [0, 0, 0], [0, 0, Math.PI / 2]));
+    w.add(M(G.cyl(0.26, 0.26, 0.15, 20), '#4a4f58', [0, 0, 0], [0, 0, Math.PI / 2]));
+    w.add(M(G.cyl(0.09, 0.09, 0.18, 10), '#8a7a4a', [0, 0, 0], [0, 0, Math.PI / 2]));
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * Math.PI * 2;
+      w.add(M(G.box(0.02, 0.5, 0.03), '#3a3f48', [0, Math.cos(a) * 0.17, Math.sin(a) * 0.17], [a, 0, 0]));
+    }
+    wheels.push(w);
+  }
+  // tabung mortir dengan cincin dan moncong
+  const tubeG = new THREE.Group(); tubeG.position.set(0, 0.62, 0); cart.add(tubeG);
+  tubeG.rotation.x = -1.05;
+  const tubeCol = lvl >= 3 ? '#c9982f' : '#3a414d';
+  tubeG.add(M(G.cyl(0.2, 0.24, 1.5, 18), tubeCol, [0, 0.75, 0], [0, 0, 0], [1, 1, 1], { em: lvl >= 3 ? 0.15 : 0 }));
+  for (let i = 0; i < 4; i++) tubeG.add(M(G.tor(0.23, 0.022, 6, 22), '#5b6475', [0, 0.25 + i * 0.32, 0], [Math.PI / 2, 0, 0]));
+  tubeG.add(M(G.cyl(0.27, 0.27, 0.14, 18), '#2a2f38', [0, 1.5, 0]));
+  // sirip stabilisator di moncong
+  for (let i = 0; i < 3; i++) {
+    const a = i / 3 * Math.PI * 2;
+    tubeG.add(M(G.box(0.03, 0.2, 0.2), '#2a2f38', [Math.cos(a) * 0.1, 1.6, Math.sin(a) * 0.1], [0, 0, 0]));
+  }
+  const fuse = M(G.sph(0.07, 8, 6), '#ffdf6b', [0, 1.6, 0], [0, 0, 0], [1, 1, 1], { em: 3 });
+  tubeG.add(fuse);
+  // peti amunisi
+  cart.add(M(G.box(0.6, 0.32, 0.46), '#5a4a2a', [-0.1, 0.7, -0.55]));
+  cart.add(M(G.box(0.62, 0.05, 0.48), c.accent, [-0.1, 0.87, -0.55], [0, 0, 0], [1, 1, 1], { em: 0.2 }));
+  if (lvl >= 1) {
+    cart.add(M(G.box(0.6, 0.32, 0.46), '#5a4a2a', [0.45, 0.7, -0.55]));
+    cart.add(M(G.box(0.55, 0.25, 0.4), '#3a414d', [0.5, 0.86, -0.1]));
+  }
+  if (lvl >= 2) cart.add(M(G.box(1.3, 0.9, 0.06), '#5b6475', [0, 1.0, 0.5], [0, 0, 0], [1, 1, 1], { em: 0.1 }));
+  const rig = makeRig(root, { cart, wheels, tubeG, fuse, base: 0 });
+  rig.update = function (dt, aim) {
+    this.recoil = Math.max(0, this.recoil - dt * 4);
+    if (aim !== undefined && aim !== null) {
+      let d = aim - this.yaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      this.yaw += d * Math.min(1, dt * 6);
+      this.root.rotation.y = -this.yaw + Math.PI / 2;
+    }
+    this.tubeG.rotation.x = -1.05 + this.recoil * 0.35;
+    this.fuse.scale.setScalar(0.8 + Math.sin(performance.now() * 0.02) * 0.2);
+    for (const w of this.wheels) w.rotation.x += dt * 0.15;
+  };
+  return rig;
+};
 
 export { THREE };
