@@ -57,7 +57,12 @@
   #overlay .box {
     background: #243a2b; padding: 22px; border-radius: 10px; text-align: center; max-width: 440px; width: 100%;
   }
-  #overlay h2 { margin-top: 0; }
+  #overlay h2 {
+    margin-top: 0; font-weight: 900; letter-spacing: .02em;
+    background: linear-gradient(180deg, #ffffff 0%, #ffe98a 45%, #ff9a3c 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 4px 0 #5a2e10);
+  }
   #overlay button {
     background: #ffd34d; border: none; padding: 9px 18px; border-radius: 6px;
     font-weight: 700; cursor: pointer; margin: 4px;
@@ -1273,7 +1278,7 @@ function drawProj(p) {
 
 /* ---------- efek: partikel, musuh mati, jejak peluru, kilatan moncong ---------- */
 const ENEMY_COL = { grunt: '#ff5a4d', runner: '#b5ff40', tank: '#9a4dff', boss: '#ff3d8b' };
-const ENEMY_SIZE = { grunt: 56, runner: 56, tank: 64, boss: 84 };
+const ENEMY_SIZE = { grunt: 68, runner: 68, tank: 78, boss: 100 };
 
 function spawnParts(x, y, n, cols, speed, life) {
   for (let i = 0; i < n; i++) {
