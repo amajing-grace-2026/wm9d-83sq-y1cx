@@ -126,6 +126,12 @@
   .confirm { gap: 12px; align-items: center; padding: 10px; margin-bottom: 10px; border-radius: 14px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,211,77,.35); }
   .cBig { flex: 0 0 170px; }
   .cBig img { width: 170px; height: 170px; object-fit: contain; display: block; }
+  .spinWrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .spinCv { width: 170px; height: 170px; display: block; touch-action: none; cursor: grab; }
+  .spinCv:active { cursor: grabbing; }
+  .spinRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .spinHint { font-size: 11px; color: #cfe6d6; }
+  .spinAuto { font-size: 11px; padding: 4px 8px; border-radius: 8px; background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.25); cursor: pointer; font-family: inherit; }
   .cInfo { flex: 1; min-width: 0; }
   .cTitle { font-size: 17px; font-weight: 900; color: #ffe066; }
   .cDesc { font-size: 12px; color: #cfe6d6; margin: 4px 0; }
@@ -138,6 +144,7 @@
     .confirm { flex-direction: column; text-align: center; }
     .cBig { flex: none; }
     .cBig img { width: min(260px, 70vw); height: min(260px, 70vw); }
+    .spinCv { width: min(260px, 70vw); height: min(260px, 70vw); }
     .cBtns { justify-content: center; }
   }
   .coinNum { color: #ffe066; font-weight: 900; }

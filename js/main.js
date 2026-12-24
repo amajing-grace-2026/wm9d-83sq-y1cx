@@ -740,13 +740,14 @@ function openShop() {
     const have = coins();
     const can = have >= s.price;
     confirmEl.style.display = 'flex';
-    confirmEl.innerHTML = '<div class="cBig"><img src="' + renderPreview(k, 1, s.id) + '" alt=""></div>'
+    confirmEl.innerHTML = '<div class="cBig" id="cBigBox"></div>'
       + '<div class="cInfo"><div class="cTitle">' + esc(T.name) + ' · ' + esc(s.name) + '</div>'
       + '<div class="cDesc">Skin <b>' + esc(s.name) + '</b> untuk semua ' + esc(T.name) + '. Setelah dibeli, skin langsung dipakai.</div>'
       + '<div class="cPrice">Harga <b>' + s.price + ' 🪙</b> · Koinmu <b>' + have + ' 🪙</b></div>'
       + (can ? '' : '<div class="cWarn">Koin kamu kurang ' + (s.price - have) + ' 🪙</div>')
       + '<div class="cQ">Apakah kamu yakin ingin membeli skin ini?</div>'
       + '<div class="cBtns"><button class="pri2" id="cBuy"' + (can ? '' : ' disabled') + '>Ya, beli</button><button id="cNo">Batal</button></div></div>';
+    confirmEl.querySelector('#cBigBox').appendChild(spinPreview(k, s.id));
     confirmEl.querySelector('#cNo').onclick = () => { confirmEl.style.display = 'none'; AU.play('click'); };
     const buyBtn = confirmEl.querySelector('#cBuy');
     if (buyBtn) buyBtn.onclick = () => {
@@ -911,6 +912,69 @@ function renderPreview(type, lvl, skinId) {
   pvCache[key] = url;
   return url;
 }
+// pratinjau 3D yang bisa diputar 360° (dipakai di konfirmasi beli skin): geser untuk memutar, berputar sendiri saat dibuka
+function spinPreview(type, skinId) {
+  const wrap = document.createElement('div');
+  wrap.className = 'spinWrap';
+  const cv = document.createElement('canvas');
+  cv.className = 'spinCv';
+  const R = 340;
+  const r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+  r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  r.setSize(R, R, false);
+  r.toneMapping = THREE.ACESFilmicToneMapping;
+  const sc = new THREE.Scene();
+  sc.add(new THREE.HemisphereLight('#ffffff', '#6b5a48', 1.5));
+  const d = new THREE.DirectionalLight('#ffffff', 2.2); d.position.set(-3, 6, 4); sc.add(d);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+  cam.position.set(0, 2.9, 5.4); cam.lookAt(0, 1.0, 0);
+  const pivot = new THREE.Group(); sc.add(pivot);
+  pivot.add(buildTower(type, 1, skinId).root);
+
+  let yaw = 0, vel = 0, auto = true, drag = null, lastStep = 0;
+  const hint = document.createElement('div');
+  hint.className = 'spinHint';
+  hint.textContent = 'Geser untuk memutar 360°';
+  const btn = document.createElement('button');
+  btn.className = 'spinAuto';
+  btn.textContent = 'Berhenti putar';
+  btn.onclick = () => { auto = !auto; vel = 0; btn.textContent = auto ? 'Berhenti putar' : 'Putar otomatis'; };
+
+  cv.addEventListener('pointerdown', (e) => {
+    drag = { x: e.clientX }; lastStep = 0; vel = 0;
+    cv.setPointerCapture(e.pointerId);
+    auto = false; btn.textContent = 'Putar otomatis';
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const step = (e.clientX - drag.x) * 0.012;
+    drag.x = e.clientX; yaw += step; lastStep = step;
+  });
+  const endDrag = () => { if (!drag) return; drag = null; vel = Math.max(-0.2, Math.min(0.2, lastStep)); };
+  cv.addEventListener('pointerup', endDrag);
+  cv.addEventListener('pointercancel', endDrag);
+
+  let last = performance.now();
+  const frame = (now) => {
+    if (!cv.isConnected) { r.dispose(); r.forceContextLoss(); return; }   // berhenti saat pop-up ditutup
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!drag) {
+      if (auto) yaw += dt * 0.6;
+      else { yaw += vel; vel *= 0.93; }
+    }
+    pivot.rotation.y = yaw;
+    r.render(sc, cam);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+
+  const row = document.createElement('div');
+  row.className = 'spinRow';
+  row.appendChild(hint); row.appendChild(btn);
+  wrap.appendChild(cv); wrap.appendChild(row);
+  return wrap;
+}
+
 // setelah skin diganti: thumbnail menu dibuat ulang
 function refreshThumbs() { for (const k of Object.keys(THUMBS)) delete THUMBS[k]; makeThumbs(); }
 
