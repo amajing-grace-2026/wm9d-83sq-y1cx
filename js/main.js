@@ -1,0 +1,840 @@
+// Amajing Defender: penghubung semua modul (3D, logika, efek, suara, antarmuka).
+import * as THREE from '../vendor/three.module.min.js';
+import { TOWERS, TOWER_KEYS, LEVELS, ELEM, ENEMY, COMBO_INFO } from './data.js';
+import { createGame } from './logic.js';
+import { buildTower, buildEnemy, buildProjectile } from './models.js';
+import { buildWorld, toW } from './world.js';
+import { createFx } from './fx.js';
+import * as UI from './ui.js';
+import * as AU from './audio.js';
+
+/* =============================== renderer & scene =============================== */
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(36, 1, 0.5, 300);
+const hemi = new THREE.HemisphereLight('#e4f7ff', '#4f7a3c', 1.15);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight('#fff0d4', 2.3);
+sun.position.set(-9, 18, 9);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 14, bottom: -14, near: 1, far: 70 });
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
+const rim = new THREE.DirectionalLight('#9fd8ff', 0.7);
+rim.position.set(12, 9, -10);
+scene.add(rim);
+
+const fx = createFx(scene);
+let world = null;
+const towerRoots = new Map();   // tower id -> rig
+const enemyObjs = new Map();    // enemy id -> obj
+const projObjs = new Map();     // proj id -> {m, d0, tx, ty, kind}
+const dying = [];               // animasi mati
+const shrinking = [];           // menara yang dijual
+
+/* =============================== game =============================== */
+let G = null;
+const EVT = {
+  level: () => onLevelLoaded(),
+  build: ({ tower, cost }) => onBuild(tower, cost),
+  upgrade: ({ tower }) => onUpgrade(tower),
+  sell: ({ tower, value }) => onSell(tower, value),
+  undo: ({ tower }) => onSell(tower, 0, true),
+  fire: ({ tower, target, ang, stats }) => onFire(tower, target, ang, stats),
+  impact: ({ x, y, tower, elem }) => onImpact(x, y, elem, tower),
+  hit: ({ enemy, dmg, elem, combo }) => onHit(enemy, dmg, elem, combo),
+  freeze: ({ enemy }) => onFreeze(enemy),
+  kill: ({ enemy, reward }) => onKill(enemy, reward),
+  leak: ({ enemy, pen }) => onLeak(enemy, pen),
+  spawn: ({ enemy }) => onSpawn(enemy),
+  chain: ({ pts }) => onChain(pts),
+  boom: ({ x, y, r }) => onBoom(x, y, r),
+  miss: () => {},
+  waveStart: ({ wave, boss }) => onWaveStart(wave, boss),
+  waveEnd: ({ wave, bonus }) => onWaveEnd(wave, bonus),
+  won: ({ idx, last }) => onWon(idx, last),
+  over: () => onOver(),
+  deny: ({ spot, why }) => onDeny(spot, why)
+};
+G = createGame(EVT);
+
+/* =============================== kamera =============================== */
+const camBase = new THREE.Vector3(0, 21, 15.5);
+const camLook = new THREE.Vector3(0, 0, 0.6);
+let zoomK = 1, zoomUser = 1, parX = 0, parZ = 0, parTX = 0, parTZ = 0;
+let shake = 0, flyT = 1;
+const flyFrom = new THREE.Vector3(0, 70, 58);
+let orbit = 0;
+
+function fitCamera() {
+  const aspect = window.innerWidth / window.innerHeight;
+  zoomK = Math.min(2.1, Math.max(1, 1.3 / aspect));
+  camera.aspect = aspect;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+}
+window.addEventListener('resize', fitCamera);
+fitCamera();
+
+function updateCamera(dt) {
+  let pos = camBase.clone().multiplyScalar(zoomK * zoomUser);
+  if (phase === 'menu') {
+    orbit += dt * 0.12;
+    pos = new THREE.Vector3(Math.sin(orbit) * 9, 17 + Math.sin(orbit * 0.7) * 1.2, Math.cos(orbit) * 9 + 8);
+    camera.position.copy(pos);
+    camera.lookAt(0, 0.6, 0.6);
+    return;
+  }
+  if (flyT < 1) {
+    flyT = Math.min(1, flyT + dt / 2.4);
+    const e = 1 - Math.pow(1 - flyT, 3);
+    pos = flyFrom.clone().lerp(pos, e);
+  }
+  parX += (parTX - parX) * Math.min(1, dt * 4);
+  parZ += (parTZ - parZ) * Math.min(1, dt * 4);
+  const sx = (Math.random() - 0.5) * shake * 0.6, sz = (Math.random() - 0.5) * shake * 0.6;
+  shake = Math.max(0, shake - dt * 1.8);
+  camera.position.set(pos.x + parX + sx, pos.y, pos.z + parZ + sz);
+  camera.lookAt(camLook);
+}
+
+window.addEventListener('wheel', (e) => {
+  zoomUser = Math.min(1.35, Math.max(0.75, zoomUser + e.deltaY * 0.0008));
+}, { passive: true });
+window.addEventListener('pointermove', (e) => {
+  parTX = (e.clientX / window.innerWidth - 0.5) * 1.4;
+  parTZ = (e.clientY / window.innerHeight - 0.5) * 0.9;
+});
+
+/* =============================== dunia & level =============================== */
+let phase = 'menu';   // 'menu' | 'play' | 'paused' | 'over' | 'won' | 'gameWon'
+const GROUND_TINT = { grass: ['#e4f7ff', '#4f7a3c', '#bfe8ff'], forest: ['#d6f2e0', '#2f5a33', '#9fd3e6'], sand: ['#fff3d6', '#8a6a30', '#ffe2b0'], rock: ['#e2e8f2', '#4a4f58', '#c7d4e6'], snow: ['#ffffff', '#9fb8c8', '#dff0ff'] };
+
+function buildLevelWorld(idx) {
+  if (world) { scene.remove(world.group); }
+  const L = LEVELS[idx];
+  G.buildPath(L.path);
+  world = buildWorld(scene, L, G);
+  const tint = GROUND_TINT[L.ground] || GROUND_TINT.grass;
+  hemi.color.set(tint[0]); hemi.groundColor.set(tint[1]);
+  scene.background = new THREE.Color(tint[2]);
+  scene.fog = new THREE.Fog(tint[2], 46, 120);
+  for (const r of towerRoots.values()) scene.remove(r.root);
+  towerRoots.clear();
+  for (const o of enemyObjs.values()) { scene.remove(o.root); scene.remove(o.hpBar); }
+  enemyObjs.clear();
+  for (const p of projObjs.values()) scene.remove(p.m);
+  projObjs.clear();
+}
+
+let previewIdx = 0;
+function onPreview(idx) {
+  previewIdx = idx;
+  if (phase !== 'menu') return;
+  buildLevelWorld(idx);
+}
+
+function onLevelLoaded() {
+  phase = 'play';
+  buildLevelWorld(G.levelIdx);
+  flyT = 0;
+  UI.setHud(G);
+  AU.play('click');
+  UI.banner('Level ' + (G.levelIdx + 1) + ' · ' + LEVELS[G.levelIdx].name, '#ffe066');
+  saveDiff();
+}
+
+/* =============================== interaksi =============================== */
+const ray = new THREE.Raycaster();
+const ptr = new THREE.Vector2();
+let hoverSpot = null;
+
+function pointerNDC(e) {
+  ptr.x = (e.clientX / window.innerWidth) * 2 - 1;
+  ptr.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  ray.setFromCamera(ptr, camera);
+}
+
+function spotAt() {
+  if (!world) return null;
+  const hits = ray.intersectObjects(world.spots.map(s => s.hit), false);
+  return hits.length ? hits[0].object.userData.spot : null;
+}
+function towerAt() {
+  const roots = [...towerRoots.values()].map(r => r.root);
+  const hits = ray.intersectObjects(roots, true);
+  if (!hits.length) return null;
+  let o = hits[0].object;
+  while (o && o.userData.towerId === undefined) o = o.parent;
+  if (!o) return null;
+  return G.towers.find(t => t.id === o.userData.towerId) || null;
+}
+
+canvas.addEventListener('pointermove', (e) => {
+  if (phase === 'menu') return;
+  pointerNDC(e);
+  hoverSpot = world && !UI.isRadialOpen() ? spotAt() : null;
+  if (hoverSpot !== null && G.towers.some(t => t.spot === hoverSpot)) hoverSpot = null;
+  canvas.style.cursor = hoverSpot !== null || towerAt() ? 'pointer' : 'default';
+});
+
+canvas.addEventListener('pointerdown', (e) => {
+  AU.unlock();
+  if (phase === 'menu' || phase === 'over' || phase === 'won' || phase === 'gameWon') return;
+  pointerNDC(e);
+  const t = towerAt();
+  if (t) { UI.closeRadial(); openUpgradeMenu(t); return; }
+  const s = spotAt();
+  if (s !== null && !G.towers.some(tw => tw.spot === s)) { UI.closeRadial(); openBuildMenu(s); return; }
+  UI.closeRadial();
+});
+
+function spotScreen(i) {
+  const s = world.spots[i];
+  return () => {
+    const v = new THREE.Vector3(s.x, 1.2, s.z).project(camera);
+    return { x: (v.x + 1) / 2 * window.innerWidth, y: (-v.y + 1) / 2 * window.innerHeight };
+  };
+}
+function towerScreen(t) {
+  return () => {
+    const v = new THREE.Vector3(toW(t.x, t.y).x, 2.4, toW(t.x, t.y).z).project(camera);
+    return { x: (v.x + 1) / 2 * window.innerWidth, y: (-v.y + 1) / 2 * window.innerHeight };
+  };
+}
+
+let radialSpot = null, radialTower = null;
+function openBuildMenu(spot) {
+  if (G.phase !== 'play' && G.phase !== 'paused') return;
+  radialSpot = spot; radialTower = null;
+  const items = TOWER_KEYS.map((k, i) => {
+    const T = TOWERS[k];
+    const cost = T.cost;
+    return {
+      label: T.name, cost, thumb: THUMBS[k] && THUMBS[k][0], color: T.color, key: String(i + 1),
+      disabled: G.gold < cost, warn: G.gold < cost,
+      tip: UI.towerTip(k, 0, G) + '<div class="tst" style="margin-top:4px">Biaya <b>' + cost + '</b> gold' + (G.gold < cost ? ' · <span style="color:#ff8a8a">kurang ' + (cost - Math.floor(G.gold)) + '</span>' : '') + '</div>',
+      onClick: () => { if (G.build(k, spot)) UI.closeRadial(); },
+      onDeny: () => { AU.play('deny'); const s = world.spots[spot]; if (s) popAt(s.x, 1.6, s.z, 'Gold kurang', '#ff8a8a'); }
+    };
+  });
+  UI.openRadial(spotScreen(spot), items, 'Pilih', true);
+  AU.play('click');
+}
+
+function openUpgradeMenu(t) {
+  radialTower = t; radialSpot = null;
+  const T = TOWERS[t.type];
+  const canUp = t.lvl < 3;
+  const nextCost = canUp ? T.upg[t.lvl].cost : 0;
+  const items = [
+    {
+      label: canUp ? 'Upgrade' : 'Maks', cost: canUp ? nextCost : undefined,
+      thumb: THUMBS[t.type] && THUMBS[t.type][Math.min(3, t.lvl + (canUp ? 1 : 0))],
+      color: '#7fffd4', key: 'U', disabled: !canUp || G.gold < nextCost,
+      tip: canUp ? UI.towerTip(t.type, t.lvl + 1, G) + '<div class="tst">Biaya <b>' + nextCost + '</b> gold</div>' : '<div class="tst">Sudah level maksimum.</div>',
+      onClick: () => { if (G.upgrade(t)) UI.closeRadial(); },
+      onDeny: () => { AU.play('deny'); }
+    },
+    {
+      label: 'Jual', cost: '+' + G.sellValue(t), icon: '💰', color: '#ffe066', key: 'X',
+      tip: '<div class="tst">Jual menara. Dapat <b>50%</b> dari harga beli (' + T.cost + ').</div>',
+      onClick: () => { G.sell(t); UI.closeRadial(); }
+    },
+    {
+      label: 'Info', icon: 'ℹ', color: '#7fd8ff',
+      tip: UI.towerTip(t.type, t.lvl, G),
+      onClick: () => {}
+    }
+  ];
+  UI.openRadial(towerScreen(t), items, T.name + ' · Lv ' + (t.lvl + 1), true);
+  AU.play('click');
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.target && e.target.tagName === 'SELECT') return;
+  const k = e.key;
+  if ($ov().style.display === 'flex') return;
+  if (k === ' ') { e.preventDefault(); togglePause(); return; }
+  if (k === 'Enter') { startWave(); return; }
+  if (k === 'Escape') { UI.closeRadial(); return; }
+  if (k === 'k' || k === 'K') { cycleSpeed(); return; }
+  if (k === 'm' || k === 'M') { toggleMute(); return; }
+  if (k === 'z' || k === 'Z') { G.undo(); return; }
+  if (radialSpot !== null && /^[1-8]$/.test(k)) {
+    const T = TOWER_KEYS[parseInt(k, 10) - 1];
+    if (G.build(T, radialSpot)) UI.closeRadial();
+    else { AU.play('deny'); }
+  }
+  if (radialTower && (k === 'u' || k === 'U')) { if (G.upgrade(radialTower)) UI.closeRadial(); }
+  if (radialTower && (k === 'x' || k === 'X')) { G.sell(radialTower); UI.closeRadial(); }
+});
+function $ov() { return document.getElementById('overlay'); }
+
+/* =============================== tombol HUD =============================== */
+function startWave() {
+  if (phase !== 'play') return;
+  G.startWave();
+  UI.setHud(G);
+}
+function togglePause() {
+  if (phase === 'play') { phase = 'paused'; G.phase = 'paused'; }
+  else if (phase === 'paused') { phase = 'play'; G.phase = 'play'; }
+  UI.setHud(G);
+}
+function cycleSpeed() {
+  G.speed = G.speed === 1 ? 2 : G.speed === 2 ? 3 : 1;
+  UI.setHud(G);
+}
+function toggleMute() { AU.setMuted(!AU.isMuted()); UI.setSoundIcon(AU.isMuted()); }
+
+document.getElementById('btnStart').onclick = () => { AU.unlock(); startWave(); };
+document.getElementById('btnPause').onclick = togglePause;
+document.getElementById('btnSpeed').onclick = cycleSpeed;
+document.getElementById('btnSound').onclick = toggleMute;
+document.getElementById('btnMenu').onclick = () => {
+  if (phase === 'play') { phase = 'paused'; G.phase = 'paused'; }
+  UI.closeRadial();
+  UI.overlay('Jeda', 'Permainan dijeda. Lanjutkan, ulangi level ini, atau kembali ke menu.', [
+    { label: 'Lanjutkan', primary: true, fn: () => { UI.hideOverlay(); if (phase === 'paused') togglePause(); } },
+    { label: 'Ulangi level', fn: () => { UI.hideOverlay(); G.loadLevel(G.levelIdx, G.diffKey); } },
+    { label: 'Menu awal', fn: () => showStartMenu() }
+  ]);
+};
+
+/* =============================== event -> efek =============================== */
+const PAL = {
+  phys: ['#ffffff', '#ffd34d', '#e8e8f0'], fire: ['#ff7a33', '#ffd34d', '#ff4d2a'], ice: ['#bfeeff', '#7fd8ff', '#ffffff'],
+  poison: ['#8dff4d', '#c6ff9a', '#5ad83a'], light: ['#ffe85a', '#ffffff', '#5ad8ff']
+};
+const SFX_FOR = { arrow: 'bow', rapid: 'gun', spread: 'shotgun', bomb: 'mortar', frost: 'frost', venom: 'slime', bolt: 'zap', sniper: 'sniper' };
+const lastSfx = {};
+function sfxThrottle(name, gap = 0.06) {
+  const now = performance.now() / 1000;
+  if (lastSfx[name] && now - lastSfx[name] < gap) return;
+  lastSfx[name] = now;
+  AU.play(name);
+}
+function worldOf(x, y) { return toW(x, y); }
+
+function onBuild(t, cost) {
+  const w = worldOf(t.x, t.y);
+  const rig = buildTower(t.type, 0);
+  rig.root.position.set(w.x, 0, w.z);
+  rig.root.userData.towerId = t.id;
+  rig.root.scale.setScalar(0.01);
+  rig.popT = 0;
+  scene.add(rig.root);
+  towerRoots.set(t.id, rig);
+  const c = TOWERS[t.type].color;
+  fx.burst(w.x, 0.5, w.z, [c, '#ffffff', '#ffe066'], 16, 4, 0.7, 1, 9);
+  fx.ring(w.x, 0.05, w.z, '#ffffff', 2.2, 0.5);
+  fx.puff(w.x, 0.1, w.z, 6, '#f5efe0', 0.35);
+  AU.play('build');
+  UI.popup('-' + cost, 0, 0, '#ffe066');
+  placeTowerPopup(t, '-' + cost, '#ffe066');
+  UI.setHud(G);
+}
+function placeTowerPopup(t, text, color) {
+  const w = worldOf(t.x, t.y);
+  popAt(w.x, 2.0, w.z, text, color, true);
+}
+function popAt(x, y, z, text, color = '#fff', big = false) {
+  const d = { x, y, z, text, color, big, t: 0 };
+  floaters.push(d);
+  return d;
+}
+const floaters = [];
+function projectToScreen(x, y, z) {
+  const v = new THREE.Vector3(x, y, z).project(camera);
+  return { x: (v.x + 1) / 2 * window.innerWidth, y: (-v.y + 1) / 2 * window.innerHeight, behind: v.z > 1 };
+}
+function updateFloaters(dt) {
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i];
+    f.t += dt;
+    if (f.t > 1.0) { floaters.splice(i, 1); continue; }
+    if (!f.el) {
+      const el = document.createElement('div');
+      el.className = 'pop' + (f.big ? ' big' : '');
+      el.textContent = f.text;
+      el.style.color = f.color;
+      document.getElementById('popups').appendChild(el);
+      f.el = el;
+    }
+    const p = projectToScreen(f.x, f.y + f.t * 0.9, f.z);
+    f.el.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
+  }
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    if (floaters[i].el && floaters[i].t > 1.0) floaters[i].el.remove();
+  }
+}
+
+function onUpgrade(t) {
+  const old = towerRoots.get(t.id);
+  const w = worldOf(t.x, t.y);
+  if (old) scene.remove(old.root);
+  const rig = buildTower(t.type, t.lvl);
+  rig.root.position.set(w.x, 0, w.z);
+  rig.root.userData.towerId = t.id;
+  rig.root.rotation.y = old ? old.root.rotation.y : 0;
+  rig.yaw = old ? old.yaw : 0;
+  rig.root.scale.setScalar(0.01);
+  rig.popT = 0;
+  scene.add(rig.root);
+  towerRoots.set(t.id, rig);
+  const c = TOWERS[t.type].color;
+  fx.burst(w.x, 1.2, w.z, [c, '#ffe066', '#ffffff'], 26, 5, 0.9, 1.1, 6);
+  fx.ring(w.x, 0.05, w.z, '#ffe066', 3.2, 0.6);
+  fx.ring(w.x, 0.05, w.z, c, 2.0, 0.45);
+  AU.play('upgrade');
+  popAt(w.x, 2.2, w.z, 'LV ' + (t.lvl + 1) + '!', '#7fffd4', true);
+  UI.setHud(G);
+}
+
+function onSell(t, value, undo) {
+  const r = towerRoots.get(t.id);
+  if (r) { shrinking.push({ root: r.root, t: 0 }); towerRoots.delete(t.id); }
+  const w = worldOf(t.x, t.y);
+  fx.burst(w.x, 0.6, w.z, ['#ffe066', '#ffffff'], 14, 4, 0.6, 0.9, 8);
+  if (undo) { AU.play('undo'); popAt(w.x, 1.8, w.z, 'Dibatalkan', '#cfe6d6'); }
+  else { AU.play('sell'); popAt(w.x, 1.8, w.z, '+' + value, '#ffe066', true); }
+  UI.setHud(G);
+}
+
+function onFire(t, target, ang, s) {
+  const r = towerRoots.get(t.id);
+  if (r) r.fire();
+  const type = t.type;
+  sfxThrottle(SFX_FOR[type] || 'click', 0.04);
+  const w = worldOf(t.x, t.y);
+  const mx = w.x + Math.cos(ang) * 0.8, mz = w.z + Math.sin(ang) * 0.8;
+  fx.burst(mx, 1.3, mz, [TOWERS[type].accent || '#ffffff', '#ffffff'], 4, 2, 0.25, 0.6, 2);
+  if (type === 'sniper') {
+    const tw = worldOf(target.x, target.y);
+    fx.tracer(new THREE.Vector3(w.x, 1.6, w.z), new THREE.Vector3(tw.x, 1.2, tw.z), TOWERS[type].accent);
+  }
+}
+
+function onImpact(x, y, elem, tower) {
+  const w = worldOf(x, y);
+  fx.burst(w.x, 0.8, w.z, PAL[elem] || PAL.phys, 6, 3, 0.4, 0.8, 8);
+}
+
+function onHit(e, dmg, elem, combo) {
+  const o = enemyObjs.get(e.id);
+  if (o) { o.flash = 1; o.squash = 1; }
+  sfxThrottle('hit', 0.05);
+  const w = worldOf(e.x, e.y);
+  if (combo) {
+    popAt(w.x, 1.5, w.z, combo + '!', ELEM[elem].col, true);
+  } else {
+    popAt(w.x + (Math.random() - 0.5) * 0.4, 1.4, w.z, String(Math.round(dmg)), elem === 'phys' ? '#ffffff' : ELEM[elem].col, false);
+  }
+}
+
+function onFreeze(e) {
+  const w = worldOf(e.x, e.y);
+  fx.burst(w.x, 0.8, w.z, PAL.ice, 14, 3, 0.6, 0.9, 4);
+  AU.play('freeze');
+}
+
+function onKill(e, reward) {
+  const o = enemyObjs.get(e.id);
+  const w = worldOf(e.x, e.y);
+  if (o) {
+    enemyObjs.delete(e.id);
+    dying.push({ o, t: 0, x: w.x, z: w.z });
+  }
+  const col = ENEMY[e.kind].col;
+  fx.burst(w.x, 0.9, w.z, [col, '#ffd34d', '#ffffff', '#ff9ad5', '#7fffd4'], 26, 5.5, 0.9, 1, 9);
+  fx.ring(w.x, 0.05, w.z, col, 2.6, 0.45);
+  fx.puff(w.x, 0.8, w.z, 4, '#ffffff', 0.4);
+  AU.play(Math.random() < 0.5 ? 'pop' : 'bubblePop');
+  popAt(w.x, 2.0, w.z, '+' + reward, '#ffe066', true);
+  UI.setHud(G);
+}
+
+function onLeak(e, pen) {
+  const o = enemyObjs.get(e.id);
+  if (o) { enemyObjs.delete(e.id); scene.remove(o.root); scene.remove(o.hpBar); }
+  shake = 0.5;
+  AU.play('leak');
+  const x = worldOf(e.x, e.y);
+  popAt(x.x, 2, x.z, '-' + pen + ' nyawa', '#ff6b7a', true);
+  UI.flashLives();
+  UI.setHud(G);
+}
+
+function onSpawn(e) {
+  const obj = buildEnemy(e.kind);
+  const w = worldOf(e.x, e.y);
+  obj.root.position.set(w.x, 0, w.z);
+  obj.root.scale.setScalar(0.01);
+  obj.spawnT = 0;
+  scene.add(obj.root);
+  scene.add(obj.hpBar);
+  obj.root.remove(obj.hpBar);
+  enemyObjs.set(e.id, obj);
+}
+
+function onChain(pts) {
+  const v = pts.map(p => { const w = worldOf(p.x, p.y); return new THREE.Vector3(w.x, 1.0, w.z); });
+  fx.lightning(v, '#ffe85a', 0.22);
+  AU.play('zap');
+}
+
+function onBoom(x, y, r) {
+  const w = worldOf(x, y);
+  fx.ring(w.x, 0.05, w.z, '#ffb020', r / 30, 0.5);
+  fx.burst(w.x, 0.6, w.z, ['#ff7a33', '#ffd34d', '#ff4d2a', '#2a2a30'], 22, 5, 0.8, 1.2, 7);
+  fx.puff(w.x, 0.5, w.z, 6, '#3a3a40', 0.5);
+  shake = Math.max(shake, 0.25);
+  sfxThrottle('boom', 0.08);
+}
+
+function onWaveStart(wave, boss) {
+  AU.play('wave');
+  if (boss) { UI.banner('BOSS DATANG!', '#ff7ab0'); setTimeout(() => AU.play('boss'), 350); }
+  else UI.banner('Gelombang ' + wave, '#ffe066');
+  UI.setHud(G);
+}
+function onWaveEnd(wave, bonus) {
+  AU.play('coin');
+  UI.banner('Gelombang bersih!', '#7fffd4');
+  popAt(0, 2.4, 0, '+' + bonus + ' bonus', '#ffe066', true);
+  UI.setHud(G);
+}
+
+function onWon(idx, last) {
+  phase = last ? 'gameWon' : 'won';
+  AU.play('win');
+  const prog = loadProgress();
+  if (idx + 1 > prog.unlocked) prog.unlocked = Math.min(LEVELS.length - 1, idx + 1);
+  saveProgress(prog);
+  if (window.amajing) amajing.skor(idx + 1, 'Selesai ' + (idx + 1) + ' level');
+  if (last) {
+    UI.overlay('Tamat!', 'Semua level selesai. Terima kasih sudah bermain.', [{ label: 'Menu', primary: true, fn: showStartMenu }]);
+  } else {
+    UI.overlay('Level ' + (idx + 1) + ' selesai', 'Bagus! Level berikutnya menunggu.', [
+      { label: 'Lanjut ke level ' + (idx + 2), primary: true, fn: () => { UI.hideOverlay(); G.loadLevel(idx + 1, G.diffKey); } },
+      { label: 'Menu', fn: showStartMenu }
+    ]);
+  }
+  UI.setHud(G);
+}
+function onOver() {
+  phase = 'over';
+  AU.play('lose');
+  UI.overlay('Kalah', 'Nyawa habis. Coba susunan menara yang berbeda.', [
+    { label: 'Ulangi level', primary: true, fn: () => { UI.hideOverlay(); G.loadLevel(G.levelIdx, G.diffKey); } },
+    { label: 'Menu', fn: showStartMenu }
+  ]);
+  UI.setHud(G);
+}
+function onDeny(spot, why) {
+  AU.play('deny');
+  if (spot !== undefined && spot !== null && world) {
+    const s = world.spots[spot];
+    if (s) popAt(s.x, 1.6, s.z, why === 'gold' ? 'Gold kurang' : 'Tidak bisa', '#ff8a8a', false);
+  }
+}
+
+/* =============================== progres & menu =============================== */
+const PROG_KEY = 'td_progress';
+function loadProgress() {
+  try { const s = JSON.parse(localStorage.getItem(PROG_KEY) || 'null'); if (s && typeof s.unlocked === 'number') return Object.assign({ unlocked: 0, diff: 'normal' }, s); } catch (e) { /* abaikan */ }
+  return { unlocked: 0, diff: 'normal' };
+}
+function saveProgress(p) { try { localStorage.setItem(PROG_KEY, JSON.stringify(p)); } catch (e) { /* abaikan */ } }
+function saveDiff() { const p = loadProgress(); p.diff = G.diffKey; saveProgress(p); }
+
+function showStartMenu() {
+  phase = 'menu';
+  G.phase = 'menu';
+  UI.closeRadial();
+  const p = loadProgress();
+  UI.startMenu({
+    unlocked: p.unlocked, diff: p.diff || 'normal',
+    onStart: (idx, dk) => {
+      UI.hideOverlay();
+      G.loadLevel(idx, dk);
+    },
+    onPreviewLevel: (idx) => onPreview(idx)
+  });
+  onPreview(p.unlocked);
+  UI.setHud(G);
+}
+
+/* =============================== thumbnail tower (2D untuk menu) =============================== */
+const THUMBS = {};
+function makeThumbs() {
+  const c = document.createElement('canvas');
+  c.width = 160; c.height = 160;
+  const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  r.setPixelRatio(1);
+  r.setSize(160, 160, false);
+  r.toneMapping = THREE.ACESFilmicToneMapping;
+  const sc = new THREE.Scene();
+  sc.add(new THREE.HemisphereLight('#ffffff', '#6b5a48', 1.5));
+  const d = new THREE.DirectionalLight('#ffffff', 2.2); d.position.set(-3, 6, 4); sc.add(d);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+  cam.position.set(0, 2.9, 5.4);
+  cam.lookAt(0, 1.0, 0);
+  for (const k of TOWER_KEYS) {
+    THUMBS[k] = [];
+    for (let l = 0; l < 4; l++) {
+      const rig = buildTower(k, l);
+      sc.add(rig.root);
+      r.render(sc, cam);
+      THUMBS[k][l] = c.toDataURL('image/png');
+      sc.remove(rig.root);
+    }
+  }
+  r.dispose();
+}
+
+/* =============================== intro =============================== */
+function runIntro(onDone) {
+  const el = document.getElementById('intro');
+  const cv = document.getElementById('introCv');
+  const g = cv.getContext('2d');
+  const DUR = 4800, IMPACT = 2.6;
+  let w = 0, h = 0, done = false, skipped = false, impacted = false;
+  let stars = [], sparks = [];
+  const resize = () => { w = cv.width = innerWidth; h = cv.height = innerHeight; };
+  resize();
+  addEventListener('resize', resize);
+  const newStar = (s) => { s.x = (Math.random() - 0.5) * 2400; s.y = (Math.random() - 0.5) * 1600; s.z = 900 + Math.random() * 700; return s; };
+  for (let i = 0; i < 320; i++) stars.push(newStar({}));
+  for (const s of stars) s.z = Math.random() * 1600 + 30;
+  const finish = () => { if (done) return; done = true; el.classList.add('out'); setTimeout(() => { el.remove(); onDone(); }, 900); };
+  el.addEventListener('click', () => { skipped = true; });
+  el.addEventListener('touchstart', () => { skipped = true; }, { passive: true });
+  const keyOnce = (ev) => { if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Escape') { skipped = true; document.removeEventListener('keydown', keyOnce); } };
+  document.addEventListener('keydown', keyOnce);
+  function burst() {
+    impacted = true;
+    el.classList.add('impact');
+    AU.play('boom');
+    for (let i = 0; i < 110; i++) {
+      const a = Math.random() * Math.PI * 2, s = 2 + Math.random() * 10, pick = Math.random();
+      sparks.push({ x: 0, y: 0, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 3, life: 1, r: 1.5 + Math.random() * 3.5, col: pick < 0.45 ? '#ffd34d' : pick < 0.75 ? '#ffffff' : '#ff9a3c' });
+    }
+  }
+  const t0 = performance.now(); let last = t0;
+  function frame(now) {
+    if (done) return;
+    const t = (now - t0) / 1000;
+    if (skipped || t * 1000 >= DUR) return finish();
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    g.fillStyle = 'rgba(8,16,10,0.32)'; g.fillRect(0, 0, w, h);
+    const speed = t < IMPACT ? 1100 : 1100 * Math.max(0.05, Math.exp(-(t - IMPACT) * 3.2));
+    const cx = w / 2, cy = h / 2, f = Math.min(w, h) * 0.55;
+    for (const s of stars) {
+      const pz = s.z; s.z -= speed * dt;
+      if (s.z < 4) newStar(s);
+      if (s.z > 1600) continue;
+      const kx = f / s.z, px = f / (s.z + speed * dt * 0.6);
+      const x1 = cx + s.x * px, y1 = cy + s.y * px, x2 = cx + s.x * kx, y2 = cy + s.y * kx;
+      const near = 1 - s.z / 1600;
+      g.strokeStyle = 'rgba(230,255,235,' + Math.min(1, near * 1.25) + ')';
+      g.lineWidth = Math.max(0.6, near * 2.6);
+      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    }
+    if (!impacted && t >= IMPACT) burst();
+    const sx = cx, sy = cy - h * 0.02;
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i];
+      p.x += p.vx; p.y += p.vy; p.vx *= 0.965; p.vy = p.vy * 0.965 + 0.09; p.life -= 0.012;
+      if (p.life <= 0) { sparks.splice(i, 1); continue; }
+      g.globalAlpha = Math.max(0, p.life); g.fillStyle = p.col;
+      g.beginPath(); g.arc(sx + p.x, sy + p.y, p.r * (0.5 + p.life), 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+/* =============================== loop utama =============================== */
+let last = performance.now();
+let simAcc = 0;
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (phase !== 'menu' && (phase === 'play' || phase === 'paused' || phase === 'won' || phase === 'over' || phase === 'gameWon')) {
+    const sim = phase === 'play' ? dt * G.speed : 0;
+    const n = Math.max(1, Math.ceil(sim / (1 / 30)));
+    for (let i = 0; i < n; i++) G.update(sim / n);
+  }
+  syncWorld(dt);
+  updateCamera(dt);
+  fx.update(dt);
+  updateFloaters(dt);
+  renderer.render(scene, camera);
+  if (phase === 'play' || phase === 'paused') {
+    if (now - (loop.uiT || 0) > 180) { loop.uiT = now; UI.setHud(G); }
+  }
+  UI.positionRadial();
+  requestAnimationFrame(loop);
+}
+
+function syncWorld(dt) {
+  if (!world) return;
+  // spot berdenyut dan sorot saat disentuh
+  const tm = performance.now() / 1000;
+  world.spots.forEach((s, i) => {
+    const hover = hoverSpot === i && !UI.isRadialOpen();
+    const occupied = G.towers.some(t => t.spot === i);
+    s.ring.material.color.set(occupied ? '#ffffff' : hover ? '#ffffff' : '#ffe066');
+    s.ring.material.opacity = occupied ? 0 : 0.7 + 0.3 * Math.sin(tm * 3 + i);
+    s.disc.material.color.set(hover ? '#fff7b0' : '#f4efe0');
+    s.beam.material.opacity = occupied ? 0 : hover ? 0.22 : 0.07 + 0.03 * Math.sin(tm * 2 + i);
+    s.group.position.y = hover ? 0.12 : 0;
+  });
+
+  // menara: animasi muncul, bergerak, dan menembak
+  for (const t of G.towers) {
+    const r = towerRoots.get(t.id);
+    if (!r) continue;
+    if (r.popT < 1) {
+      r.popT = Math.min(1, r.popT + dt / 0.45);
+      const e = 1 - Math.pow(1 - r.popT, 3) + Math.sin(r.popT * Math.PI) * 0.12 * (1 - r.popT);
+      r.root.scale.setScalar(Math.max(0.01, e));
+    }
+    const s = G.stats(t);
+    const cool01 = Math.max(0, Math.min(1, (t.cool || 0) / s.cd));
+    r.update(dt, t.aim, cool01);
+  }
+  for (let i = shrinking.length - 1; i >= 0; i--) {
+    const sh = shrinking[i];
+    sh.t += dt;
+    const k = Math.max(0, 1 - sh.t / 0.3);
+    sh.root.scale.setScalar(Math.max(0.001, k));
+    if (k <= 0) { scene.remove(sh.root); shrinking.splice(i, 1); }
+  }
+
+  // musuh
+  for (const e of G.enemies) {
+    let o = enemyObjs.get(e.id);
+    if (!o) { onSpawn(e); o = enemyObjs.get(e.id); if (!o) continue; }
+    const w = worldOf(e.x, e.y);
+    o.root.position.x = w.x; o.root.position.z = w.z;
+    o.spawnT = (o.spawnT || 0) + dt;
+    const sc = Math.min(1, o.spawnT / 0.35);
+    const pop = 1 - Math.pow(1 - sc, 3);
+    o.root.scale.setScalar(Math.max(0.01, pop * ENEMY[e.kind].size));
+    const target = Math.atan2(e.dirX || 0, e.dirY || 1);
+    let d = target - o.root.rotation.y;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    o.root.rotation.y += d * Math.min(1, dt * 10);
+    const frozen = e.frozenT > 0;
+    const spd = frozen ? 0 : e.spd * (e.slowT > 0 ? 1 - e.slowA : 1);
+    o.walk = (o.walk || 0) + spd * dt * 0.09;
+    o.legs.forEach((leg, i) => { leg.rotation.x = Math.sin(o.walk * 6 + (i % 2) * Math.PI) * (frozen ? 0 : 0.55); });
+    o.body.position.y = Math.abs(Math.sin(o.walk * 6)) * (frozen ? 0 : 0.07);
+    o.flash = Math.max(0, (o.flash || 0) - dt * 5);
+    o.squash = Math.max(0, (o.squash || 0) - dt * 6);
+    const sq = o.squash;
+    o.body.scale.set(1 + sq * 0.25, 1 - sq * 0.22, 1 + sq * 0.25);
+    const m = o.bodyMesh.material;
+    if (frozen) { m.emissive.set('#7fd8ff'); m.emissiveIntensity = 0.7; }
+    else if (o.flash > 0) { m.emissive.set('#ffffff'); m.emissiveIntensity = o.flash * 1.6; }
+    else if (e.poison.length) { m.emissive.set('#8dff4d'); m.emissiveIntensity = 0.45; }
+    else { m.emissiveIntensity = 0; }
+    const frac = Math.max(0, e.hp / e.maxHp);
+    o.hpBar.position.set(w.x, o.root.position.y + (ENEMY[e.kind].size * 1.25 + 0.6), w.z);
+    o.hpBar.quaternion.copy(camera.quaternion);
+    o.hpBar.userData.fg.scale.x = Math.max(0.001, frac);
+    o.hpBar.userData.fg.position.x = -0.43 * (1 - frac);
+    o.hpBar.userData.fg.material.color.set(frac > 0.5 ? '#6fff7a' : frac > 0.25 ? '#ffd34d' : '#ff5a4d');
+    o.hpBar.visible = frac < 1 || o.hitCount > 0;
+  }
+
+  // peluru
+  const liveIds = new Set();
+  for (const p of G.projs) {
+    liveIds.add(p.id);
+    let po = projObjs.get(p.id);
+    if (!po) {
+      const m = buildProjectile(p.tower);
+      scene.add(m);
+      const tgt = p.target || null;
+      const d0 = p.kind === 'homing' ? Math.max(1, Math.hypot((p.tx ?? p.x) - p.x, (p.ty ?? p.y) - p.y)) : 1;
+      po = { m, d0, kind: p.kind, tower: p.tower, sx: p.x, sy: p.y };
+      projObjs.set(p.id, po);
+    }
+    const w = worldOf(p.x, p.y);
+    let y = 0.9;
+    if (p.tower === 'bomb' && p.kind === 'homing') {
+      const rem = Math.hypot((p.tx ?? p.x) - p.x, (p.ty ?? p.y) - p.y);
+      const prog = Math.max(0, Math.min(1, 1 - rem / po.d0));
+      y = 0.7 + 3.2 * 4 * prog * (1 - prog);
+    }
+    po.m.position.set(w.x, y, w.z);
+    if (p.kind === 'homing') {
+      const tw = worldOf(p.tx ?? p.x, p.ty ?? p.y);
+      po.m.lookAt(tw.x, y, tw.z);
+    } else {
+      const dl = Math.hypot(p.vx, p.vy) || 1;
+      po.m.lookAt(w.x + p.vx / dl, y, w.z + p.vy / dl);
+    }
+    if (p.tower === 'frost' || p.tower === 'venom' || p.tower === 'bomb') {
+      if (Math.random() < 0.5) fx.puff(w.x, y, w.z, 1, p.tower === 'frost' ? '#d8f6ff' : p.tower === 'venom' ? '#b6ff8a' : '#666', 0.16);
+    }
+  }
+  for (const [id, po] of projObjs) {
+    if (!liveIds.has(id)) { scene.remove(po.m); projObjs.delete(id); }
+  }
+
+  // animasi mati: balon membesar, meletus, lalu hilang
+  for (let i = dying.length - 1; i >= 0; i--) {
+    const d = dying[i];
+    d.t += dt;
+    const o = d.o;
+    if (d.t < 0.14) {
+      const k = d.t / 0.14;
+      const sc = (1 + k * 0.5) * ENEMY[o.kind].size;
+      o.root.scale.set(sc * (1 - k * 0.1), sc * (1 + k * 0.2), sc * (1 - k * 0.1));
+      o.bodyMesh.material.emissive.set('#ffffff');
+      o.bodyMesh.material.emissiveIntensity = k * 1.5;
+    } else {
+      o.root.visible = false;
+      scene.remove(o.hpBar);
+      dying.splice(i, 1);
+    }
+  }
+}
+
+/* =============================== start =============================== */
+UI.initUI();
+UI.setSoundIcon(false);
+G.phase = 'menu';
+phase = 'menu';
+let introDone = false;
+runIntro(() => {
+  introDone = true;
+  flyT = 1;
+  showStartMenu();
+});
+// generate thumbnails setelah frame pertama agar intro tidak tersendat
+setTimeout(() => { try { makeThumbs(); } catch (e) { console.warn('thumb gagal', e); } }, 120);
+requestAnimationFrame(loop);
+
+// hook untuk uji
+window.TD = {
+  G, simRun: (i, d) => G.simRun(i, d), step: (s) => G.step(s), THUMBS,
+  spotXY: (i) => spotScreen(i)(), towerXY: (id) => { const t = G.towers.find(x => x.id === id); return t ? towerScreen(t)() : null; },
+  get phase() { return phase; }, state: () => ({ gold: G.gold, lives: G.lives, phase, towers: G.towers.length, enemies: G.enemies.length, fx: fx.counts() })
+};

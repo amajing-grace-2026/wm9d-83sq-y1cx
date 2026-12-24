@@ -1,0 +1,213 @@
+// Antarmuka DOM: HUD, menu melingkar di titik bangun, tooltip, popup angka, banner, layar awal.
+import { TOWERS, ELEM, LEVELS, DIFF } from './data.js';
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
+
+let anchorFn = null;      // () => {x,y} posisi layar menu aktif
+let radialOpen = false;
+let radialKeys = null;    // callback tombol angka
+
+export function initUI() {
+  $('radial').addEventListener('pointerdown', e => e.stopPropagation());
+}
+
+export function setHud(G) {
+  const inMenu = G.phase === 'menu';
+  $('hud').style.display = inMenu ? 'none' : 'flex';
+  $('bottom').style.display = inMenu ? 'none' : 'flex';
+  const lv = G.level;
+  $('hLevel').textContent = lv ? (G.levelIdx + 1) : '-';
+  $('hName').textContent = lv ? lv.name : '';
+  $('hMax').textContent = LEVELS.length;
+  $('hGold').textContent = Math.floor(G.gold);
+  $('hLives').textContent = Math.max(0, G.lives);
+  $('hWave').textContent = G.waveNo;
+  $('hWaves').textContent = G.totalWaves || 0;
+  $('hDiff').textContent = G.diffKey ? DIFF[G.diffKey].name : '';
+  $('btnPause').textContent = G.phase === 'paused' ? '▶' : '❚❚';
+  $('btnSpeed').textContent = 'x' + G.speed;
+  const next = G.waveNo + 1;
+  $('wavePrev').textContent = lv && next <= G.totalWaves && G.phase !== 'menu' ? 'Gelombang ' + next + ': ' + G.waveSummary(next) : '';
+  const left = G.spawnQ.length + G.enemies.length;
+  const done = G.waveTotal > 0 && G.waveActive ? Math.max(0, Math.min(1, 1 - left / G.waveTotal)) : 0;
+  $('waveFill').style.width = (done * 100).toFixed(1) + '%';
+  $('waveLeft').textContent = G.waveActive ? 'Musuh tersisa: ' + left : '';
+  const btn = $('btnStart');
+  btn.disabled = G.waveActive || G.waveNo >= G.totalWaves || G.phase !== 'play';
+  btn.textContent = G.waveActive ? 'Gelombang berjalan…' : G.waveNo >= G.totalWaves ? 'Semua gelombang selesai' : (G.waveNo === 0 ? '▶ Mulai Gelombang 1' : '▶ Gelombang ' + next);
+  $('hint').style.display = G.phase === 'play' && G.towers.length === 0 && G.waveNo === 0 ? 'block' : 'none';
+}
+
+export function setSoundIcon(muted) { $('btnSound').textContent = muted ? '🔇' : '🔊'; }
+
+// ---------- menu melingkar ----------
+export function openRadial(anchor, items, title, keys = true) {
+  const r = $('radial');
+  r.innerHTML = '';
+  r.classList.add('show');
+  radialOpen = true;
+  anchorFn = anchor;
+  const n = items.length;
+  const R = n > 4 ? 124 : 96;
+  items.forEach((it, i) => {
+    const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
+    const b = el('button', 'ro' + (it.disabled ? ' dis' : '') + (it.warn ? ' warn' : ''));
+    b.style.setProperty('--ang', a + 'rad');
+    b.style.setProperty('--r', R + 'px');
+    b.style.setProperty('--col', it.color || '#fff');
+    b.style.animationDelay = (i * 22) + 'ms';
+    b.innerHTML = (it.thumb ? '<img src="' + it.thumb + '" alt="">' : '<span class="ico">' + (it.icon || '•') + '</span>')
+      + '<span class="lbl">' + it.label + '</span>'
+      + (it.cost !== undefined ? '<span class="cost' + (it.disabled ? ' no' : '') + '">' + it.cost + '</span>' : '')
+      + (it.key ? '<span class="key">' + it.key + '</span>' : '');
+    b.addEventListener('pointerenter', () => showTip(it.tip || '', b));
+    b.addEventListener('pointerleave', () => hideTip());
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (it.disabled) { if (it.onDeny) it.onDeny(); return; }
+      it.onClick && it.onClick();
+    });
+    r.appendChild(b);
+  });
+  const c = el('div', 'rcenter', title || '');
+  r.appendChild(c);
+  radialKeys = keys ? items.map(it => it.key).filter(Boolean) : null;
+  positionRadial();
+}
+
+export function positionRadial() {
+  if (!radialOpen || !anchorFn) return;
+  const p = anchorFn();
+  if (!p) { closeRadial(); return; }
+  $('radial').style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
+}
+
+export function closeRadial() {
+  radialOpen = false;
+  anchorFn = null;
+  radialKeys = null;
+  $('radial').classList.remove('show');
+  hideTip();
+}
+export function isRadialOpen() { return radialOpen; }
+export function radialKeyHandler(key) {
+  if (!radialOpen) return false;
+  const it = radialItems()[key];
+  return it;
+}
+function radialItems() { return {}; }
+
+function showTip(html, anchorEl) {
+  const t = $('tip');
+  t.innerHTML = html;
+  t.classList.add('show');
+  const r = anchorEl.getBoundingClientRect();
+  const x = Math.min(window.innerWidth - 240, Math.max(8, r.left + r.width / 2 - 110));
+  const y = Math.max(8, r.top - t.offsetHeight - 10);
+  t.style.left = x + 'px';
+  t.style.top = (y < 8 ? r.bottom + 10 : y) + 'px';
+}
+export function hideTip() { $('tip').classList.remove('show'); }
+
+export function towerTip(type, lvl, G) {
+  const T = TOWERS[type];
+  const s = G ? G.stats({ type, lvl }) : null;
+  let h = '<div class="tt"><b style="color:' + T.color + '">' + T.name + '</b> <span class="badge">' + ELEM[T.elem].name + '</span></div>';
+  h += '<div class="tdesc">' + T.desc + '</div>';
+  if (s) {
+    h += '<div class="tst">Damage <b>' + Math.round(s.dmg) + '</b> · Tembak tiap <b>' + s.cd.toFixed(2) + 's</b> · Jarak <b>' + s.range + '</b>';
+    if (s.shots > 1) h += ' · Peluru <b>' + s.shots + '</b>';
+    if (s.splash) h += ' · Ledakan <b>' + s.splash + '</b>';
+    if (s.chain) h += ' · Rantai <b>' + s.chain + '</b>';
+    if (s.pierce) h += ' · Tembus <b>' + s.pierce + '</b>';
+    if (s.slow) h += ' · Melambat <b>' + Math.round(s.slow * 100) + '%</b>';
+    if (s.poison) h += ' · Racun <b>' + s.poison + '/dtk</b>';
+    h += '</div>';
+  }
+  return h;
+}
+
+// ---------- popup angka / teks melayang ----------
+const popupLayer = $('popups');
+export function popup(text, x, y, color = '#fff', big = false) {
+  const d = el('div', 'pop' + (big ? ' big' : ''), text);
+  d.style.color = color;
+  popupLayer.appendChild(d);
+  d._x = x; d._y = y; d._t = 0;
+  setTimeout(() => d.remove(), 1100);
+  return d;
+}
+export function placePopups(project) {
+  for (const d of popupLayer.children) {
+    d._t = (d._t || 0);
+    const p = project(d._x, d._y + (d._t || 0) * 0);
+    if (!p) continue;
+    d.style.transform = 'translate(' + Math.round(p.x) + 'px,' + Math.round(p.y) + 'px)';
+    d._y += 0.6;
+  }
+}
+
+// ---------- banner besar ----------
+export function banner(text, color = '#ffe066') {
+  const b = $('banner');
+  b.textContent = text;
+  b.style.color = color;
+  b.classList.remove('go');
+  void b.offsetWidth;
+  b.classList.add('go');
+}
+
+// ---------- layar awal & akhir ----------
+export function overlay(title, text, buttons, extraEl) {
+  $('ovT').textContent = title;
+  $('ovP').textContent = text;
+  const x = $('ovX');
+  x.innerHTML = '';
+  if (extraEl) x.appendChild(extraEl);
+  const box = $('ovB');
+  box.innerHTML = '';
+  for (const b of buttons) {
+    const e = el('button', b.primary ? 'pri' : '', b.label);
+    e.onclick = b.fn;
+    box.appendChild(e);
+  }
+  $('overlay').style.display = 'flex';
+}
+export function hideOverlay() { $('overlay').style.display = 'none'; }
+
+export function startMenu({ unlocked, diff, onStart, onPreviewLevel }) {
+  const wrap = el('div', 'menuform');
+  const sel = el('select');
+  for (let i = 0; i <= unlocked && i < LEVELS.length; i++) {
+    const o = el('option'); o.value = i; o.textContent = 'Level ' + (i + 1) + ' · ' + LEVELS[i].name;
+    sel.appendChild(o);
+  }
+  sel.value = Math.min(unlocked, LEVELS.length - 1);
+  sel.onchange = () => onPreviewLevel && onPreviewLevel(parseInt(sel.value, 10));
+  wrap.appendChild(sel);
+  const row = el('div', 'opt');
+  for (const k of Object.keys(DIFF)) {
+    const lab = el('label', '', '<input type="radio" name="diff" value="' + k + '"' + (k === diff ? ' checked' : '') + '>' + DIFF[k].name);
+    row.appendChild(lab);
+  }
+  wrap.appendChild(row);
+  overlay('Amajing Defender', 'Bangun menara karaktermu, hentikan monster sebelum mencapai ujung jalur.', [
+    { label: 'Mulai bermain', primary: true, fn: () => {
+      const dk = (document.querySelector('input[name=diff]:checked') || { value: 'normal' }).value;
+      onStart(parseInt(sel.value, 10), dk);
+    } }
+  ], wrap);
+  setTimeout(() => onPreviewLevel && onPreviewLevel(parseInt(sel.value, 10)), 0);
+}
+
+export function setStartEnabled() {}
+
+export function flashCoin() {
+  const c = $('hGold');
+  c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump');
+}
+export function flashLives() {
+  const c = $('hLives');
+  c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump');
+}
