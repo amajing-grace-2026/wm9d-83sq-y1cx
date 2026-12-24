@@ -247,6 +247,7 @@ export function createGame(ev) {
     if (e.dead) return;
     e.dead = true;
     G.gold += e.reward;
+    G.campScore = (G.campScore || 0) + e.reward * 10;   // skor kampanye
     emit('kill', { enemy: e, reward: e.reward });
     for (const st of e.poison) {
       if (!st.spread) continue;
@@ -411,6 +412,7 @@ export function createGame(ev) {
   }
 
   function levelWon() {
+    G.campScore = (G.campScore || 0) + 500 + Math.max(0, G.lives) * 100;   // bonus selesai level
     G.phase = G.levelIdx + 1 >= LEVELS.length ? 'gameWon' : 'won';
     emit('won', { idx: G.levelIdx, last: G.levelIdx + 1 >= LEVELS.length });
   }

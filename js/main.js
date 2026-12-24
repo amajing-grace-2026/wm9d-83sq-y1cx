@@ -7,6 +7,8 @@ import { buildWorld, toW, animateWorld } from './world.js';
 import { createFx } from './fx.js';
 import * as UI from './ui.js';
 import * as AU from './audio.js';
+import { equipped, SKIN_CATALOG, getSkin, owned, buy, equip, coins, hasPortal } from './skins.js';
+import * as SC from './scores.js';
 
 /* =============================== renderer & scene =============================== */
 const canvas = document.getElementById('gl');
@@ -93,7 +95,10 @@ function updateCamera(dt) {
     camera.lookAt(0, 1.1, 0);
     return;
   }
-  let pos = camBase.clone().multiplyScalar(zoomK * zoomUser);
+  camYaw += (camYawT - camYaw) * Math.min(1, dt * 9);
+  const kz = zoomK * zoomUser;
+  const hz = 14.9 * kz;   // jarak horizontal kamera dari pusat peta
+  let pos = new THREE.Vector3(Math.sin(camYaw) * hz, 21 * kz, 0.6 + Math.cos(camYaw) * hz);
   if (phase === 'menu') {
     orbit += dt * 0.12;
     pos = new THREE.Vector3(Math.sin(orbit) * 9, 17 + Math.sin(orbit * 0.7) * 1.2, Math.cos(orbit) * 9 + 8);
@@ -117,10 +122,23 @@ function updateCamera(dt) {
 window.addEventListener('wheel', (e) => {
   zoomUser = Math.min(1.35, Math.max(0.75, zoomUser + e.deltaY * 0.0008));
 }, { passive: true });
-window.addEventListener('pointermove', (e) => {
-  parTX = (e.clientX / window.innerWidth - 0.5) * 1.4;
-  parTZ = (e.clientY / window.innerHeight - 0.5) * 0.9;
+// rotasi kamera: geser layar, tombol Q/E, atau slider di HUD
+let camYaw = 0, camYawT = 0;
+const camDrag = { down: false, moved: false, x: 0, y: 0, sx: 0, sy: 0 };
+window.addEventListener('keydown', (e) => {
+  if (document.getElementById('overlay').style.display === 'flex') return;
+  if (e.key === 'q' || e.key === 'Q') camYawT -= 0.5;
+  if (e.key === 'e' || e.key === 'E') camYawT += 0.5;
+  if (e.key === 'r' || e.key === 'R') camYawT = 0;
 });
+window.addEventListener('pointermove', (e) => {
+  if (!camDrag.down) return;
+  const dx = e.clientX - camDrag.x;
+  if (Math.abs(e.clientX - camDrag.sx) + Math.abs(e.clientY - camDrag.sy) > 6) camDrag.moved = true;
+  if (camDrag.moved) camYawT -= dx * 0.008;
+  camDrag.x = e.clientX; camDrag.y = e.clientY;
+});
+window.addEventListener('pointerup', () => { camDrag.down = false; });
 
 /* =============================== dunia & level =============================== */
 let phase = 'menu';   // 'menu' | 'play' | 'paused' | 'over' | 'won' | 'gameWon'
@@ -200,7 +218,13 @@ canvas.addEventListener('pointermove', (e) => {
 
 canvas.addEventListener('pointerdown', (e) => {
   AU.unlock();
-  if (phase === 'menu' || phase === 'over' || phase === 'won' || phase === 'gameWon') return;
+  camDrag.down = true; camDrag.moved = false;
+  camDrag.x = camDrag.sx = e.clientX; camDrag.y = camDrag.sy = e.clientY;
+});
+// pilih hanya jika bukan geseran (klik biasa)
+canvas.addEventListener('pointerup', (e) => {
+  if (camDrag.moved) return;
+  if (phase === 'menu' || phase === 'over' || phase === 'won' || phase === 'gameWon' || phase === 'celebrate') return;
   pointerNDC(e);
   const t = towerAt();
   if (t) { UI.closeRadial(); openUpgradeMenu(t); return; }
@@ -339,6 +363,17 @@ function cycleSpeed() {
 }
 function toggleMute() { AU.setMuted(!AU.isMuted()); UI.setSoundIcon(AU.isMuted()); }
 
+// kontrol kamera dari layar
+const camSl = document.getElementById('camSl');
+camSl.addEventListener('input', () => { camYawT = parseFloat(camSl.value) * Math.PI / 180; });
+document.getElementById('camL').onclick = () => { camYawT -= Math.PI / 6; };
+document.getElementById('camR').onclick = () => { camYawT += Math.PI / 6; };
+document.getElementById('camReset').onclick = () => { camYawT = 0; };
+function syncCamSlider() {
+  let deg = Math.round(((camYawT * 180 / Math.PI) % 360 + 540) % 360 - 180);
+  if (document.activeElement !== camSl) camSl.value = String(deg);
+}
+
 document.getElementById('btnStart').onclick = () => { AU.unlock(); startWave(); };
 document.getElementById('btnPause').onclick = togglePause;
 document.getElementById('btnSpeed').onclick = cycleSpeed;
@@ -370,7 +405,7 @@ function worldOf(x, y) { return toW(x, y); }
 
 function onBuild(t, cost) {
   const w = worldOf(t.x, t.y);
-  const rig = buildTower(t.type, 0);
+  const rig = buildTower(t.type, 0, equipped(t.type));
   rig.root.position.set(w.x, 0, w.z);
   rig.root.userData.towerId = t.id;
   rig.root.scale.setScalar(0.01);
@@ -425,7 +460,7 @@ function onUpgrade(t) {
   const old = towerRoots.get(t.id);
   const w = worldOf(t.x, t.y);
   if (old) scene.remove(old.root);
-  const rig = buildTower(t.type, t.lvl);
+  const rig = buildTower(t.type, t.lvl, equipped(t.type));
   rig.root.position.set(w.x, 0, w.z);
   rig.root.userData.towerId = t.id;
   rig.root.rotation.y = old ? old.root.rotation.y : 0;
@@ -611,7 +646,7 @@ function finishWin(idx, last) {
   saveProgress(prog);
   if (window.amajing) amajing.skor(idx + 1, 'Selesai ' + (idx + 1) + ' level');
   if (last) {
-    UI.overlay('Tamat!', 'Semua level selesai. Terima kasih sudah bermain.', [{ label: 'Menu', primary: true, fn: showStartMenu }]);
+    UI.overlay('Tamat!', 'Semua level selesai. Terima kasih sudah bermain.', [{ label: 'Menu', primary: true, fn: showStartMenu }], scoreBlock(true));
   } else {
     UI.overlay('Level ' + (idx + 1) + ' selesai', 'Bagus! Level berikutnya menunggu.', [
       { label: 'Lanjut ke level ' + (idx + 2), primary: true, fn: () => { UI.hideOverlay(); G.loadLevel(idx + 1, G.diffKey); } },
@@ -626,7 +661,7 @@ function onOver() {
   UI.overlay('Kalah', 'Nyawa habis. Coba susunan menara yang berbeda.', [
     { label: 'Ulangi level', primary: true, fn: () => { UI.hideOverlay(); G.loadLevel(G.levelIdx, G.diffKey); } },
     { label: 'Menu', fn: showStartMenu }
-  ]);
+  ], scoreBlock(false));
   UI.setHud(G);
 }
 function onDeny(spot, why) {
@@ -635,6 +670,89 @@ function onDeny(spot, why) {
     const s = world.spots[spot];
     if (s) popAt(s.x, 1.6, s.z, why === 'gold' ? 'Gold kurang' : 'Tidak bisa', '#ff8a8a', false);
   }
+}
+
+/* =============================== toko skin & papan skor =============================== */
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function openShop() {
+  const box = document.createElement('div');
+  box.className = 'shop';
+  const head = document.createElement('div');
+  head.className = 'shopHead';
+  const body = document.createElement('div');
+  body.className = 'shopBody';
+  box.appendChild(head);
+  box.appendChild(body);
+  const render = () => {
+    head.innerHTML = '<b>Koin kamu: <span class="coinNum">' + coins() + '</span> 🪙</b>' + (hasPortal() ? '' : ' <span class="sub">(koin lokal, belum terhubung portal)</span>');
+    body.innerHTML = '';
+    for (const k of TOWER_KEYS) {
+      const T = TOWERS[k];
+      const row = document.createElement('div');
+      row.className = 'shopRow';
+      row.innerHTML = '<div class="shopName" style="color:' + T.color + '">' + esc(T.name) + '</div>';
+      const cards = document.createElement('div');
+      cards.className = 'cards';
+      for (const s of SKIN_CATALOG[k]) {
+        const own = owned(k, s.id);
+        const eq = equipped(k) === s.id;
+        const card = document.createElement('button');
+        card.className = 'card' + (eq ? ' eq' : '');
+        card.innerHTML = '<img src="' + renderPreview(k, 1, s.id) + '" alt=""><div class="cn">' + esc(s.name) + '</div><div class="cp">'
+          + (own ? (eq ? 'Dipakai' : 'Dimiliki') : s.price + ' 🪙') + '</div>';
+        card.onclick = () => {
+          if (own) { equip(k, s.id); refreshThumbs(); AU.play('click'); render(); return; }
+          if (buy(k, s.id)) { equip(k, s.id); refreshThumbs(); AU.play('coin'); render(); }
+          else { AU.play('deny'); }
+        };
+        cards.appendChild(card);
+      }
+      row.appendChild(cards);
+      body.appendChild(row);
+    }
+  };
+  UI.overlay('Toko Skin', 'Skin mengubah tampilan semua tower sejenis. Beli dengan koin portal, lalu skin langsung dipakai.', [
+    { label: 'Kembali', primary: true, fn: showStartMenu }
+  ], box);
+  render();
+}
+
+async function openBoard() {
+  const box = document.createElement('div');
+  box.className = 'board';
+  box.innerHTML = '<div class="sub">Memuat papan skor…</div>';
+  UI.overlay('Papan Skor', SC.SCORE_URL ? 'Top scorer dari semua pemain.' : 'Skor tersimpan di browser ini. Hubungkan server di js/scores.js untuk top scorer global.', [
+    { label: 'Kembali', primary: true, fn: showStartMenu }
+  ], box);
+  box.innerHTML = boardHtml(await SC.top(10));
+}
+function boardHtml(list) {
+  if (!list || !list.length) return '<div class="sub">Belum ada skor. Mainkan sampai selesai untuk masuk papan!</div>';
+  return '<ol class="boardList">' + list.map(x => '<li><b>' + esc(x.name) + '</b><span>' + Math.round(x.score).toLocaleString('id-ID')
+    + '</span><small>' + esc(x.diff || '') + ' · ' + (x.won ? 'TAMAT' : 'Lv ' + ((x.level || 0) + 1)) + '</small></li>').join('') + '</ol>';
+}
+
+// kotak skor di akhir permainan: nama, simpan, dan 10 besar
+function scoreBlock(won) {
+  const wrap = document.createElement('div');
+  wrap.className = 'scoreBox';
+  const sc = Math.round(G.campScore || 0);
+  let saved = '';
+  try { saved = localStorage.getItem('td_name') || ''; } catch (e) { saved = ''; }
+  wrap.innerHTML = '<div class="bigScore">' + sc.toLocaleString('id-ID') + '<small> poin</small></div>'
+    + '<input class="scName" maxlength="16" placeholder="Nama kamu" value="' + esc(saved) + '">'
+    + '<button class="pri2">Simpan ke papan skor</button><div class="sub scMsg"></div><div class="scList"></div>';
+  const btn = wrap.querySelector('button');
+  btn.onclick = async () => {
+    const name = (wrap.querySelector('.scName').value.trim() || 'Pemain').slice(0, 16);
+    try { localStorage.setItem('td_name', name); } catch (e) { /* abaikan */ }
+    btn.disabled = true;
+    const r = await SC.submit({ name, score: sc, level: G.levelIdx, diff: G.diffKey, won, t: Date.now() });
+    wrap.querySelector('.scMsg').textContent = r.ok ? (r.remote ? 'Skor terkirim ke papan skor.' : 'Skor disimpan di browser ini.') : 'Gagal mengirim. Skor tetap tersimpan di browser ini.';
+    wrap.querySelector('.scList').innerHTML = boardHtml(await SC.top(5));
+  };
+  return wrap;
 }
 
 /* =============================== progres & menu =============================== */
@@ -655,9 +773,14 @@ function showStartMenu() {
     unlocked: p.unlocked, diff: p.diff || 'normal',
     onStart: (idx, dk) => {
       UI.hideOverlay();
+      G.campScore = 0;
       G.loadLevel(idx, dk);
     },
-    onPreviewLevel: (idx) => onPreview(idx)
+    onPreviewLevel: (idx) => onPreview(idx),
+    extraButtons: [
+      { label: '🛍️ Toko skin', fn: openShop },
+      { label: '🏆 Papan skor', fn: openBoard }
+    ]
   });
   onPreview(p.unlocked);
   UI.setHud(G);
@@ -681,7 +804,7 @@ function makeThumbs() {
   for (const k of TOWER_KEYS) {
     THUMBS[k] = [];
     for (let l = 0; l < 4; l++) {
-      const rig = buildTower(k, l);
+      const rig = buildTower(k, l, equipped(k));
       sc.add(rig.root);
       r.render(sc, cam);
       THUMBS[k][l] = c.toDataURL('image/png');
@@ -690,6 +813,36 @@ function makeThumbs() {
   }
   r.dispose();
 }
+
+// pratinjau satu tower dengan skin tertentu (dipakai di toko skin)
+let pvR = null, pvS = null, pvCam = null, pvC = null;
+const pvCache = {};
+function renderPreview(type, lvl, skinId) {
+  const key = type + '|' + lvl + '|' + skinId;
+  if (pvCache[key]) return pvCache[key];
+  if (!pvR) {
+    pvC = document.createElement('canvas');
+    pvC.width = 160; pvC.height = 160;
+    pvR = new THREE.WebGLRenderer({ canvas: pvC, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    pvR.setPixelRatio(1); pvR.setSize(160, 160, false);
+    pvR.toneMapping = THREE.ACESFilmicToneMapping;
+    pvS = new THREE.Scene();
+    pvS.add(new THREE.HemisphereLight('#ffffff', '#6b5a48', 1.5));
+    const d = new THREE.DirectionalLight('#ffffff', 2.2); d.position.set(-3, 6, 4); pvS.add(d);
+    pvCam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+    pvCam.position.set(0, 2.9, 5.4);
+    pvCam.lookAt(0, 1.0, 0);
+  }
+  const rig = buildTower(type, lvl, skinId);
+  pvS.add(rig.root);
+  pvR.render(pvS, pvCam);
+  const url = pvC.toDataURL('image/png');
+  pvS.remove(rig.root);
+  pvCache[key] = url;
+  return url;
+}
+// setelah skin diganti: thumbnail menu dibuat ulang
+function refreshThumbs() { for (const k of Object.keys(THUMBS)) delete THUMBS[k]; makeThumbs(); }
 
 /* =============================== intro =============================== */
 function runIntro(onDone) {
@@ -776,6 +929,7 @@ function loop(now) {
   }
   UI.positionRadial();
   UI.refreshRadial();
+  syncCamSlider();
   requestAnimationFrame(loop);
 }
 
@@ -944,6 +1098,7 @@ requestAnimationFrame(loop);
 // hook untuk uji
 window.TD = {
   G, simRun: (i, d) => G.simRun(i, d), step: (s) => G.step(s), THUMBS,
+  camYaw: () => camYaw, setCam: (r) => { camYawT = r; }, openShop, openBoard,
   bars: () => scene.children.filter(c => c.userData && c.userData.isBar).length,
   enemyObjs: () => enemyObjs.size, dyingCount: () => dying.length,
   testWin: () => { G.phase = 'won'; onWon(G.levelIdx, false); }, celebrating: () => !!celeb,

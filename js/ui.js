@@ -195,7 +195,7 @@ export function overlay(title, text, buttons, extraEl) {
 }
 export function hideOverlay() { $('overlay').style.display = 'none'; }
 
-export function startMenu({ unlocked, diff, onStart, onPreviewLevel }) {
+export function startMenu({ unlocked, diff, onStart, onPreviewLevel, extraButtons = [] }) {
   const wrap = el('div', 'menuform');
   const sel = el('select');
   for (let i = 0; i <= unlocked && i < LEVELS.length; i++) {
@@ -215,7 +215,8 @@ export function startMenu({ unlocked, diff, onStart, onPreviewLevel }) {
     { label: 'Mulai bermain', primary: true, fn: () => {
       const dk = (document.querySelector('input[name=diff]:checked') || { value: 'normal' }).value;
       onStart(parseInt(sel.value, 10), dk);
-    } }
+    } },
+    ...extraButtons
   ], wrap);
   setTimeout(() => onPreviewLevel && onPreviewLevel(parseInt(sel.value, 10)), 0);
 }

@@ -120,7 +120,37 @@
   @keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
   #skip { position: absolute; bottom: 22px; left: 0; right: 0; text-align: center; color: #8fae97; font: 13px 'Segoe UI', Arial, sans-serif; opacity: 0; animation: fadeUp .6s 1s forwards; }
 
+  /* toko skin, papan skor, kotak skor */
+  .shop, .board, .scoreBox { text-align: left; }
+  .shopHead { margin-bottom: 8px; font-size: 14px; }
+  .coinNum { color: #ffe066; font-weight: 900; }
+  .shopBody { max-height: 52vh; overflow-y: auto; padding-right: 4px; }
+  .shopRow { margin-bottom: 10px; }
+  .shopName { font-weight: 900; font-size: 14px; margin-bottom: 4px; }
+  .cards { display: flex; gap: 6px; flex-wrap: wrap; }
+  .card { width: 92px; background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.14); border-radius: 12px; padding: 4px; color: #fff; cursor: pointer; text-align: center; font-family: inherit; }
+  .card:hover { background: rgba(255,255,255,.16); }
+  .card.eq { border-color: #ffd34d; box-shadow: 0 0 10px rgba(255,211,77,.5); }
+  .card img { width: 80px; height: 80px; object-fit: contain; }
+  .card .cn { font-size: 12px; font-weight: 800; }
+  .card .cp { font-size: 11px; color: #ffe066; }
+  .board .boardList { padding-left: 22px; margin: 0; }
+  .boardList li { margin: 4px 0; display: flex; gap: 8px; align-items: baseline; }
+  .boardList li span { margin-left: auto; color: #ffe066; font-weight: 900; }
+  .boardList li small { color: #b9d6c0; }
+  .scoreBox { margin-top: 12px; text-align: center; }
+  .bigScore { font-size: 30px; font-weight: 900; color: #ffe066; text-shadow: 0 3px 0 #5a3a00; }
+  .bigScore small { font-size: 14px; color: #cfe6d6; }
+  .scName { width: 100%; max-width: 260px; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.35); color: #fff; font-size: 14px; margin-bottom: 8px; }
+  .pri2 { background: linear-gradient(180deg, #7fffd4, #3fd6a8); color: #00231a; border: none; border-radius: 10px; padding: 9px 16px; font-weight: 900; cursor: pointer; }
+  .pri2:disabled { opacity: .5; }
+  .scList { margin-top: 8px; text-align: left; }
+  #camPanel { position: fixed; right: 12px; bottom: 110px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 12px; }
+  #camPanel input[type=range] { width: 120px; accent-color: #ffd34d; }
+  #camPanel button { min-width: 34px; }
   @media (max-width: 760px) {
+    #camPanel { bottom: 150px; right: 8px; }
+    #camPanel input[type=range] { width: 80px; }
     .hudL .sub { display: none; }
     .hudC { font-size: 13px; }
     .stat b { font-size: 16px; }
@@ -181,6 +211,13 @@
     <div id="waveLeft"></div>
     <button id="btnStart">▶ Mulai Gelombang 1</button>
   </div>
+</div>
+
+<div id="camPanel" class="glass">
+  <button class="btnIcon" id="camL" title="Putar kiri (Q)">⟲</button>
+  <input type="range" id="camSl" min="-180" max="180" value="0" title="Arah kamera">
+  <button class="btnIcon" id="camR" title="Putar kanan (E)">⟳</button>
+  <button class="btnIcon" id="camReset" title="Reset arah (R)">Reset</button>
 </div>
 
 <div id="radial"></div>

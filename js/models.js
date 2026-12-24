@@ -2,6 +2,7 @@
 // Gaya kartun: MeshToonMaterial dengan 4 tingkat cahaya.
 import * as THREE from '../vendor/three.module.min.js';
 import { TOWERS } from './data.js';
+import { getSkin } from './skins.js';
 
 const GRAD = new THREE.DataTexture(new Uint8Array([70, 130, 200, 255]), 4, 1, THREE.RedFormat);
 GRAD.minFilter = THREE.NearestFilter;
@@ -490,14 +491,59 @@ builders.sniper = (lvl, c) => {
   return rig;
 };
 
-export function buildTower(type, lvl) {
-  const c = TOWERS[type];
+export function buildTower(type, lvl, skinId = 'klasik') {
+  const base = TOWERS[type];
+  const skin = getSkin(type, skinId);
+  const c = Object.assign({}, base, { color: skin.pal.color, accent: skin.pal.accent });
   REAL = true;
   let rig;
-  try { rig = builders[c.char](lvl, c); } finally { REAL = false; }
-  rig.type = type; rig.lvl = lvl;
+  try { rig = builders[base.char](lvl, c); } finally { REAL = false; }
+  rig.type = type; rig.lvl = lvl; rig.skin = skin.id;
+  addStyle(rig.root, skin.style, c);
+  addTier(rig.root, lvl, c);
   rig.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return rig;
+}
+
+// dekorasi gaya skin (di sekitar pedestal dan di atas menara)
+function addStyle(root, style, c) {
+  if (!style || style === 'none') return;
+  if (style === 'pompom') {
+    for (let i = 0; i < 5; i++) {
+      const a = i / 5 * Math.PI * 2 + 0.3;
+      root.add(M(G.sph(0.11, 10, 8), i % 2 ? c.accent : '#fff5fb', [Math.cos(a) * 1.02, 0.42, Math.sin(a) * 1.02], [0, 0, 0], [1, 1, 1], { em: 0.4 }));
+    }
+    root.add(M(G.sph(0.22, 12, 10), c.accent, [0, 3.0, 0], [0, 0, 0], [1, 1, 1], { em: 0.7 }));
+  } else if (style === 'spiky') {
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2;
+      root.add(M(G.cone(0.1, 0.36, 6), c.accent, [Math.cos(a) * 1.0, 0.45, Math.sin(a) * 1.0], [-Math.sin(a) * 0.9, 0, Math.cos(a) * 0.9], [1, 1, 1], { em: 0.3 }));
+    }
+    root.add(M(G.cone(0.2, 0.7, 8), c.accent, [0, 3.0, 0], [0, 0, 0], [1, 1, 1], { em: 0.4 }));
+  } else if (style === 'gold') {
+    root.add(M(G.tor(1.02, 0.05, 8, 40), '#d4af37', [0, 0.5, 0], [Math.PI / 2, 0, 0], [1, 1, 1], { em: 0.5 }));
+    root.add(M(G.sph(0.18, 12, 10), '#d4af37', [0, 3.05, 0], [0, 0, 0], [1, 1, 1], { em: 0.6 }));
+    root.add(M(G.cone(0.2, 0.18, 6), '#d4af37', [0, 2.75, 0], [0, 0, 0], [1, 1, 1], { em: 0.4 }));
+  } else if (style === 'neon') {
+    root.add(M(G.tor(1.0, 0.04, 8, 48), c.accent, [0, 0.5, 0], [Math.PI / 2, 0, 0], [1, 1, 1], { em: 2.4 }));
+    for (let i = 0; i < 4; i++) {
+      const a = i / 4 * Math.PI * 2 + 0.78;
+      root.add(M(G.cyl(0.04, 0.04, 1.4, 6), c.accent, [Math.cos(a) * 1.0, 1.2, Math.sin(a) * 1.0], [0, 0, 0], [1, 1, 1], { em: 2.2 }));
+    }
+  }
+}
+
+// tanda level: cincin dasar makin mewah dan bintang melayang bertambah tiap naik level
+function addTier(root, lvl, c) {
+  if (lvl <= 0) return;
+  const ringCol = lvl === 1 ? '#c9d3e6' : lvl === 2 ? '#ffd34d' : '#5ff0ff';
+  root.add(M(G.tor(1.12, 0.045, 8, 44), ringCol, [0, 0.12, 0], [Math.PI / 2, 0, 0], [1, 1, 1], { em: lvl === 3 ? 2.2 : 0.9 }));
+  for (let i = 0; i < lvl; i++) {
+    const a = (i - (lvl - 1) / 2) * 0.32;
+    const star = M(G.ico(0.13), ringCol, [Math.sin(a) * 0.55, 3.55 + (lvl === 3 ? 0.1 : 0), Math.cos(a) * 0.55], [0, 0, 0], [1, 1, 1], { em: 1.6 });
+    star.userData.tierStar = true;
+    root.add(star);
+  }
 }
 
 // ---------- musuh ----------
