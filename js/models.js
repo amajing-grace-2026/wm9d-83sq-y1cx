@@ -135,7 +135,8 @@ builders.archer = (lvl, c) => {
   // busur di tangan kiri
   const bow = new THREE.Group(); bow.position.set(0.02, 1.2, 0.5); body.add(bow);
   const bowCol = lvl >= 3 ? '#ffd45a' : '#8b5a2b';
-  const arc = M(G.tor(0.62, 0.04, 6, 24, Math.PI * 0.9), bowCol, [0, 0, 0], [0, 0, Math.PI * 0.05]);
+  // setengah lingkaran tegak: ujung atas/bawah di (0, ±0.62, 0), lengkung menghadap +z (arah tembak)
+  const arc = M(G.tor(0.62, 0.04, 6, 24, Math.PI), bowCol, [0, 0, 0], [0, Math.PI / 2, Math.PI / 2]);
   bow.add(arc);
   // tali busur
   const strGeo = new THREE.BufferGeometry();
@@ -501,7 +502,7 @@ export function buildTower(type, lvl, skinId = 'klasik') {
   rig.type = type; rig.lvl = lvl; rig.skin = skin.id;
   // titik moncong: penanda di ujung laras / bagian yang menembak (ikut berputar dan membesar bersama tower)
   const MZ = {
-    arrow: ['bow', [0, 0, 0.35]], rapid: ['gun', [0, 0.02, 1.12]], spread: ['tube', [0, 0, 1.08]],
+    arrow: ['bow', [0, 0, 0.62]], rapid: ['gun', [0, 0.02, 1.12]], spread: ['tube', [0, 0, 1.08]],
     bomb: ['tubeG', [0, 1.6, 0]], frost: ['orb', [0, 0, 0]], venom: ['flask', [0, 0.05, 0.25]],
     bolt: ['orb', [0, 0, 0]], sniper: ['rifle', [0, 0.05, 1.52]]
   };

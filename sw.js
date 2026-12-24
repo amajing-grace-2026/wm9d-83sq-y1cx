@@ -1,6 +1,6 @@
 // Service worker Amajing Defender — jaringan dulu, cache cadangan saat offline.
 // Naikkan CACHE setiap rilis.
-const CACHE = 'tower-defense-v17';
+const CACHE = 'tower-defense-v18';
 const CORE = ['./', './index.html', './manifest.webmanifest', './brand/logo-kecil-gelap.svg',
   './brand/ikon-192.png', './brand/favicon-32.png', './brand/ikon-512.png',
   './js/main.js', './js/data.js', './js/logic.js', './js/models.js', './js/world.js', './js/fx.js', './js/ui.js', './js/audio.js', './js/skins.js', './js/scores.js',
@@ -11,8 +11,9 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
+  // Cache Storage dipakai bersama semua aplikasi di origin ini: hapus hanya cache lama milik sendiri
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => /^tower-defense-v\d+$/.test(k) && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -23,7 +24,7 @@ self.addEventListener('fetch', e => {
     fetch(req).then(res => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
       return res;
-    }).catch(() => caches.match(req, { ignoreSearch: true })
-      .then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
+    }).catch(() => caches.match(req, { ignoreSearch: true, cacheName: CACHE })
+      .then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html', { cacheName: CACHE }) : Response.error())))
   );
 });
