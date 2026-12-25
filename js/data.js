@@ -103,10 +103,10 @@ export const COMBO_INFO = [
 
 // res = pengali damage per elemen. Boss dan tank punya kelemahan sendiri.
 export const ENEMY = {
-  grunt:  { hp: 1,    spd: 44, reward: 5,  r: 20, res: {},             lives: 1, label: 'Grunt', col: '#ff5a4d', size: 1.0 },
-  runner: { hp: 0.55, spd: 72, reward: 5,  r: 18, res: { light: 1.25 }, lives: 1, label: 'Runner (lemah Petir)', col: '#b5ff40', size: 0.95 },
-  tank:   { hp: 2.6,  spd: 30, reward: 9,  r: 24, res: { phys: 0.6 },   lives: 1, label: 'Tank (kebal Fisik 40%)', col: '#9a4dff', size: 1.2 },
-  boss:   { hp: 9,    spd: 26, reward: 60, r: 30, res: { poison: 0.5 }, lives: 3, label: 'Boss (tahan Racun)', col: '#ff3d8b', size: 1.7 }
+  grunt:  { hp: 1,    spd: 44, reward: 5,  r: 20, res: {},             lives: 1, label: 'Grunt', sifat: 'biasa', col: '#ff5a4d', size: 1.0 },
+  runner: { hp: 0.55, spd: 72, reward: 5,  r: 18, res: { light: 1.25 }, lives: 1, label: 'Runner (lemah Petir)', sifat: 'cepat', col: '#b5ff40', size: 0.95 },
+  tank:   { hp: 2.6,  spd: 30, reward: 9,  r: 24, res: { phys: 0.6 },   lives: 1, label: 'Tank (kebal Fisik 40%)', sifat: 'tebal', col: '#9a4dff', size: 1.2 },
+  boss:   { hp: 9,    spd: 26, reward: 60, r: 30, res: { poison: 0.5 }, lives: 3, label: 'Boss (tahan Racun)', sifat: 'raksasa', col: '#ff3d8b', size: 1.7 }
 };
 
 export const DIFF = {

@@ -16,6 +16,7 @@ export function setHud(G) {
   const inMenu = G.phase === 'menu' || G.phase === 'won' || G.phase === 'gameWon' || G.phase === 'over';
   $('hud').style.display = inMenu ? 'none' : 'flex';
   $('bottom').style.display = inMenu ? 'none' : 'flex';
+  document.body.classList.toggle('bermain', !inMenu);
   const lv = G.level;
   $('hLevel').textContent = lv ? (G.levelIdx + 1) : '-';
   $('hName').textContent = lv ? lv.name : '';
@@ -28,14 +29,14 @@ export function setHud(G) {
   $('btnPause').textContent = G.phase === 'paused' ? '▶' : '❚❚';
   $('btnSpeed').textContent = 'x' + G.speed;
   const next = G.waveNo + 1;
-  $('wavePrev').textContent = lv && next <= G.totalWaves && G.phase !== 'menu' ? 'Gelombang ' + next + ': ' + G.waveSummary(next) : '';
   const left = G.spawnQ.length + G.enemies.length;
   const done = G.waveTotal > 0 && G.waveActive ? Math.max(0, Math.min(1, 1 - left / G.waveTotal)) : 0;
   $('waveFill').style.width = (done * 100).toFixed(1) + '%';
   $('waveLeft').textContent = G.waveActive ? 'Musuh tersisa: ' + left : '';
+  $('bottom').classList.toggle('jalan', !!G.waveActive);
   const btn = $('btnStart');
   btn.disabled = G.waveActive || G.waveNo >= G.totalWaves || G.phase !== 'play';
-  btn.textContent = G.waveActive ? 'Gelombang berjalan…' : G.waveNo >= G.totalWaves ? 'Semua gelombang selesai' : (G.waveNo === 0 ? '▶ Mulai Gelombang 1' : '▶ Gelombang ' + next);
+  btn.textContent = G.waveActive ? 'Gelombang berjalan…' : G.waveNo >= G.totalWaves ? 'Semua gelombang selesai' : '▶ Mulai Gelombang ' + next;
   $('hint').style.display = G.phase === 'play' && G.towers.length === 0 && G.waveNo === 0 ? 'block' : 'none';
 }
 
@@ -50,7 +51,9 @@ export function openRadial(anchor, items, title, keys = true) {
   radialOpen = true;
   anchorFn = anchor;
   const n = items.length;
-  const R = n > 4 ? 124 : 96;
+  const hp = window.innerWidth < 500 || window.innerHeight < 500;   // layar sempit: lingkaran menu lebih rapat
+  r.classList.toggle('kecil', hp);
+  const R = hp ? (n > 4 ? 106 : 82) : n > 4 ? 124 : 96;
   radialR = R;
   radialEntries = [];
   const isDis = (it) => (it.isDisabled ? it.isDisabled() : !!it.disabled);
@@ -75,6 +78,7 @@ export function openRadial(anchor, items, title, keys = true) {
     });
     r.appendChild(b);
   });
+  r.prepend(el('div', 'rgaris'), el('div', 'rtitik'));
   const c = el('div', 'rcenter', title || '');
   r.appendChild(c);
   radialKeys = keys ? items.map(it => it.key).filter(Boolean) : null;
@@ -98,9 +102,16 @@ export function positionRadial() {
   const p = anchorFn();
   if (!p) { closeRadial(); return; }
   // jaga lingkaran tombol tetap di dalam layar (penting di HP)
-  const m = radialR + 44;
+  const kecil = $('radial').classList.contains('kecil'), m = radialR + (kecil ? 34 : 44);
+  // di bawah HUD (HUD satu baris saat layar pendek boleh tertutup sedikit)
+  const atas = kecil && window.innerHeight > 500 ? $('hud').offsetHeight + radialR + 38 : m;
   const x = Math.min(window.innerWidth - m, Math.max(m, p.x));
-  const y = Math.min(window.innerHeight - m, Math.max(m, p.y));
+  const y = Math.min(window.innerHeight - m - (kecil ? 14 : 0), Math.max(atas, p.y));
+  // menu terdorong oleh tepi layar: garis dan titik tetap menunjuk ke lingkaran yang dipilih
+  const dx = p.x - x, dy = p.y - y, jauh = Math.hypot(dx, dy), g = $('radial').querySelector('.rgaris'), t = $('radial').querySelector('.rtitik');
+  g.style.display = t.style.display = jauh > 14 ? 'block' : 'none';
+  g.style.width = jauh + 'px'; g.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad)';
+  t.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
   $('radial').style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
 }
 
@@ -181,6 +192,18 @@ export function banner(text, color = '#ffe066') {
   b.classList.remove('go');
   void b.offsetWidth;
   b.classList.add('go');
+}
+
+// ---------- info gelombang: teks terbang yang membesar ----------
+let wiT = 0;
+export function waveInfo(no, total, jumlah, jenis, boss) {
+  const b = $('waveInfo');
+  b.innerHTML = '<div class="wj">GELOMBANG ' + no + '<small>/' + total + '</small></div>'
+    + '<div class="wt">' + jumlah + ' monster datang!</div>'
+    + '<div class="wk">' + jenis.map((j, i) => '<span style="--c:' + j.col + ';animation-delay:' + (0.35 + i * 0.13) + 's"><b>' + j.n + '</b> ' + j.nama + '<i>' + j.sifat + '</i></span>').join('') + '</div>'
+    + (boss ? '<div class="wb">⚠ BOSS DATANG!</div>' : '');
+  b.classList.remove('go'); void b.offsetWidth; b.classList.add('go');
+  clearTimeout(wiT); wiT = setTimeout(() => b.classList.remove('go'), 3700);
 }
 
 // ---------- layar awal & akhir ----------

@@ -130,13 +130,6 @@ export function createGame(ev) {
   }
   G.makeWave = makeWave;
 
-  G.waveSummary = (w) => {
-    if (w > G.totalWaves) return '-';
-    const c = {};
-    makeWave(w).forEach(e => { c[e.kind] = (c[e.kind] || 0) + 1; });
-    return Object.keys(c).map(k => c[k] + ' ' + ENEMY[k].label.split(' ')[0]).join(', ');
-  };
-
   G.loadLevel = (idx, dk) => {
     G.setup(idx);
     G.diffKey = dk || G.diffKey;

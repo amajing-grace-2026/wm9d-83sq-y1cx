@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#17241b">
 <meta name="description" content="Amajing Defender: bangun menara karakter, hentikan monster, kumpulkan gold.">
@@ -18,7 +18,7 @@
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1a10; font-family: 'Segoe UI', system-ui, Arial, sans-serif; color: #fff; user-select: none; -webkit-user-select: none; }
-  #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
   /* ---------- HUD atas ---------- */
   #hud { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; z-index: 5; pointer-events: none; }
@@ -39,7 +39,11 @@
   /* ---------- bawah: gelombang ---------- */
   #bottom { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5; width: min(640px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 8px; align-items: center; }
   #bottom .bar { width: 100%; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
-  #wavePrev { font-size: 13px; color: #dff3e4; text-align: center; min-height: 16px; }
+  #bottom { pointer-events: none; }
+  #btnStart { pointer-events: auto; }
+  /* bilah kemajuan hanya saat gelombang berjalan, tombol hanya saat menunggu */
+  #bottom:not(.jalan) #waveTrack, #bottom:not(.jalan) #waveLeft, #bottom.jalan #btnStart { display: none; }
+  #bottom:not(.jalan) .bar { background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 0; }
   #waveTrack { width: 100%; height: 10px; background: rgba(0,0,0,.45); border-radius: 99px; overflow: hidden; position: relative; }
   #waveFill { height: 100%; width: 0; background: linear-gradient(90deg, #7fffd4, #ffe066); border-radius: 99px; transition: width .25s; box-shadow: 0 0 12px rgba(127,255,212,.6); }
   #waveLeft { font-size: 12px; color: #bfe0c8; text-align: right; min-height: 14px; }
@@ -69,6 +73,12 @@
   #radial .key { position: absolute; left: -6px; top: -6px; background: #1d2b24; color: #ffe066; font-size: 11px; font-weight: 900; border-radius: 6px; padding: 1px 5px; pointer-events: none; }
   #radial .rcenter { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); width: 46px; height: 46px; border-radius: 50%; background: rgba(0,0,0,.45); border: 2px solid rgba(255,255,255,.35); font-size: 10px; color: #fff; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 800; pointer-events: none; }
 
+  #radial.kecil .ro { width: 56px; height: 56px; margin: -28px 0 0 -28px; }
+  #radial.kecil .ro .ico { font-size: 22px; line-height: 50px; }
+  #radial.kecil .lbl { font-size: 11px; margin-top: 2px; }
+  #radial .rgaris { position: absolute; left: 0; top: -2px; height: 4px; transform-origin: 0 50%; border-radius: 4px; background: rgba(255,224,102,.85); box-shadow: 0 0 8px rgba(0,0,0,.5); pointer-events: none; }
+  #radial .rtitik { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border-radius: 50%; border: 4px solid #ffe066; background: rgba(0,0,0,.35); box-shadow: 0 0 10px rgba(0,0,0,.6); pointer-events: none; }
+
   /* ---------- tooltip ---------- */
   #tip { position: fixed; z-index: 9; width: 240px; padding: 10px 12px; border-radius: 12px; background: rgba(12,22,16,.94); border: 1px solid rgba(255,255,255,.18); box-shadow: 0 10px 30px rgba(0,0,0,.45); font-size: 12px; line-height: 1.45; display: none; pointer-events: none; }
   #tip.show { display: block; }
@@ -88,6 +98,20 @@
   #banner { position: fixed; left: 50%; top: 32%; transform: translate(-50%,-50%); z-index: 6; font-size: clamp(34px, 7vw, 72px); font-weight: 900; letter-spacing: .04em; text-shadow: 0 6px 0 #3a0a1a, 0 0 24px rgba(255,120,160,.6); pointer-events: none; opacity: 0; white-space: nowrap; }
   #banner.go { animation: banner 2.4s ease forwards; }
   @keyframes banner { 0% { opacity: 0; transform: translate(-50%,-50%) scale(2.2); } 12% { opacity: 1; transform: translate(-50%,-50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%,-70%) scale(1); } }
+
+  /* ---------- info gelombang ---------- */
+  #waveInfo { position: fixed; left: 0; right: 0; top: 40%; z-index: 6; text-align: center; pointer-events: none; opacity: 0; font-weight: 900; padding: 0 10px; }
+  #waveInfo.go { animation: terbang 3.6s cubic-bezier(.2,.9,.3,1) forwards; }
+  @keyframes terbang { 0% { opacity: 0; transform: translateY(24vh) scale(.15); } 12% { opacity: 1; transform: translateY(-50%) scale(1.08); } 18% { transform: translateY(-50%) scale(1); } 82% { opacity: 1; transform: translateY(-50%) scale(1.06); } 100% { opacity: 0; transform: translateY(-65%) scale(1.7); } }
+  #waveInfo .wj { font-size: clamp(32px, 9.5vw, 76px); line-height: 1.05; font-style: italic; color: #ffe066; text-shadow: 0 4px 0 #6b2a05, 0 0 22px rgba(255,120,20,.75), 0 0 4px #000; }
+  #waveInfo .wj small { font-size: .5em; color: #fff; }
+  #waveInfo .wt { font-size: clamp(18px, 5.4vw, 36px); color: #fff; text-shadow: 0 2px 0 #000, 0 0 10px rgba(0,0,0,.8); margin: 2px 0 8px; }
+  #waveInfo .wk { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  #waveInfo .wk span { background: rgba(8,16,12,.86); border: 2px solid var(--c); border-radius: 99px; padding: 5px 13px; font-size: clamp(14px, 4vw, 20px); color: #fff; animation: chip .35s cubic-bezier(.2,1.6,.4,1) both; }
+  #waveInfo .wk b { color: var(--c); font-size: 1.2em; }
+  #waveInfo .wk i { font-style: normal; font-weight: 600; font-size: .8em; color: #cfe6d6; margin-left: 5px; }
+  @keyframes chip { from { opacity: 0; transform: scale(.2); } }
+  #waveInfo .wb { margin-top: 8px; font-size: clamp(22px, 6.5vw, 44px); color: #ff7ab0; text-shadow: 0 3px 0 #4a0a22, 0 0 18px rgba(255,60,120,.8); }
 
   /* ---------- overlay (awal, kalah, menang) ---------- */
   #overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 12; background: radial-gradient(ellipse at center, rgba(0,0,0,.25), rgba(0,0,0,.6)); padding: 14px; }
@@ -184,23 +208,39 @@
   .scList { margin-top: 8px; text-align: left; }
   #camPanel { position: fixed; right: 12px; bottom: 110px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 12px; }
   #camPanel input[type=range] { width: 110px; accent-color: #ffd34d; }
+  body:not(.bermain) #camPanel { display: none; }
   #camPanel .camLbl { font-size: 11px; color: #cfe6d6; font-weight: 700; }
   #camPanel button { min-width: 34px; }
-  @media (max-width: 760px) {
-    #camPanel { bottom: 150px; left: 8px; right: 8px; }
-    #camPanel input[type=range] { width: 0; flex: 1 1 0; min-width: 40px; }
-    #camPanel button { flex: none; }
-    .hudL .sub { display: none; }
-    .hudC { font-size: 13px; }
-    .stat b { font-size: 16px; }
-    #hint { top: 122px; font-size: 13px; }
-    #hud { flex-wrap: wrap; top: 8px; left: 8px; right: 8px; gap: 6px; }
-    .hudL { flex: 1 1 0; min-width: 0; padding: 6px 10px; }
-    .hudR { flex: 0 0 auto; padding: 5px 6px; gap: 4px; }
-    .hudR .btnIcon { min-width: 34px; height: 32px; padding: 0 6px; }
-    #btnSpeed { min-width: 40px; }
-    .hudC { order: 3; flex: 1 0 100%; justify-content: center; padding: 6px 10px; gap: 16px; }
-    .hudC .stat .k { font-size: 10px; }
+  /* ---------- HP: semua rapat ke tepi, tengah layar lega ---------- */
+  @media (max-width: 760px), (pointer: coarse) {
+    #camPanel, body.bermain footer { display: none !important; }
+    #hud { top: 0; left: 0; right: 0; flex-wrap: wrap; gap: 0 8px; padding: calc(2px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-right)) 3px calc(8px + env(safe-area-inset-left)); background: linear-gradient(180deg, rgba(10,20,14,.88), rgba(10,20,14,.6)); }
+    #hud .glass { background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: 0; padding: 0; }
+    .hudL { flex: 1 1 0; min-width: 0; gap: 8px; white-space: nowrap; overflow: hidden; }
+    .hudR { flex: none; gap: 4px; }
+    .hudR .btnIcon { min-width: 40px; height: 32px; padding: 0 6px; }
+    .hudC { order: 3; flex: 1 0 100%; justify-content: space-between; gap: 8px; }
+    .stat { gap: 4px; }
+    .stat .k { font-size: 10px; letter-spacing: .04em; }
+    .stat b { font-size: 16px; line-height: 20px; }
+    .sub { font-size: 11px; }
+    #hint { top: calc(66px + env(safe-area-inset-top)); font-size: 12px; padding: 6px 12px; width: max-content; max-width: calc(100vw - 20px); text-align: center; }
+    #bottom { bottom: 0; width: 100%; padding: 0 0 env(safe-area-inset-bottom); }
+    #bottom .bar { gap: 0; align-items: center; }
+    #bottom.jalan .bar { flex-direction: row; gap: 8px; padding: 4px 10px; border-radius: 0; border-width: 1px 0 0; box-shadow: none; }
+    #bottom.jalan #waveTrack { flex: 1; width: auto; height: 8px; }
+    #waveLeft { min-height: 0; white-space: nowrap; }
+    #btnStart { width: min(300px, 80vw); padding: 9px 16px; font-size: 16px; border-radius: 14px 14px 0 0; box-shadow: 0 -2px 14px rgba(0,0,0,.35); }
+    #btnStart:active { transform: none; box-shadow: none; filter: brightness(.9); }
+  }
+  /* HP dimiringkan: cukup satu baris */
+  @media (pointer: coarse) and (orientation: landscape) {
+    #hud { flex-wrap: nowrap; }
+    .hudC { order: 0; flex: 0 1 auto; gap: 16px; }
+    .hudL { flex: 0 1 auto; }
+    #hint { top: 44px; }
+    #bottom:not(.jalan) { left: auto; right: 0; transform: none; width: auto; }
+    #btnStart { width: auto; border-radius: 14px 0 0 0; font-size: 13px; padding: 7px 14px; }
   }
 </style>
 </head>
@@ -229,7 +269,7 @@
 
 <div id="hud">
   <div class="hudL glass">
-    <div class="stat"><span class="k">Level</span><b id="hLevel">1</b><span class="sub"><span id="hMax">10</span> · <span id="hName"></span></span></div>
+    <div class="stat"><span class="k">Level</span><b id="hLevel">1</b><span class="sub">/<span id="hMax">10</span> · <span id="hName"></span></span></div>
     <div class="sub" id="hDiff"></div>
   </div>
   <div class="hudC glass">
@@ -249,7 +289,6 @@
 
 <div id="bottom">
   <div class="bar glass">
-    <div id="wavePrev"></div>
     <div id="waveTrack"><div id="waveFill"></div></div>
     <div id="waveLeft"></div>
     <button id="btnStart">▶ Mulai Gelombang 1</button>
@@ -269,6 +308,7 @@
 <div id="tip"></div>
 <div id="popups"></div>
 <div id="banner"></div>
+<div id="waveInfo"></div>
 
 <div id="overlay">
   <div class="box">

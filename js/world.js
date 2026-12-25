@@ -162,7 +162,7 @@ export function buildWorld(scene, level, G) {
   const trees = [], rocks = [], flowers = [], bushes = [];
   const onPath = (x, y) => G.distToPath(x, y) > 42 && G.spots.every(([sx, sy]) => Math.hypot(x - sx, y - sy) > 40);
   // pohon tidak tumbuh tepat di depan titik bangun, supaya tower dan skin-nya terlihat
-  const menutupi = (x, y) => G.spots.some(([sx, sy]) => Math.abs(x - sx) < 52 && y > sy - 10 && y < sy + 85);
+  const menutupi = (x, y) => G.spots.some(([sx, sy]) => (Math.abs(x - sx) < 52 && y > sy - 10 && y < sy + 85) || (Math.abs(y - sy) < 50 && x > sx - 10 && x < sx + 75));
   let seed = levelSeed(level);
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 1000; i++) {

@@ -78,15 +78,54 @@ let shake = 0, flyT = 1;
 const flyFrom = new THREE.Vector3(0, 70, 58);
 let orbit = 0;
 
+// ukuran kanvas yang benar-benar tampil. Di HP, tinggi 100vh lebih besar dari innerHeight saat bilah alamat terlihat;
+// kalau dicampur, titik sentuh bergeser dari gambarnya. Semua hitungan layar wajib memakai LAYAR.
+const LAYAR = { x: 0, y: 0, w: 1, h: 1 };
 function fitCamera() {
-  const aspect = window.innerWidth / window.innerHeight;
-  zoomK = Math.min(2.1, Math.max(1, 1.3 / aspect));
+  const q = canvas.getBoundingClientRect();
+  LAYAR.x = q.left; LAYAR.y = q.top; LAYAR.w = q.width || window.innerWidth; LAYAR.h = q.height || window.innerHeight;
+  const aspect = LAYAR.w / LAYAR.h;
   camera.aspect = aspect;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  zoomK = Math.min(2.1, Math.max(1, 1.3 / aspect));
+  hitungBingkai();
+  renderer.setSize(LAYAR.w, LAYAR.h, false);
+}
+/* Layar tegak (HP): peta melebar tidak muat, jadi kamera melihat dari samping sehingga sisi panjang peta
+   mengikuti tinggi layar, dan jaraknya dihitung supaya semua lingkaran terlihat di antara HUD atas dan tombol bawah. */
+const RUMAH = { tegak: false, yaw: 0, h: 21, x: 0, z: 0 };
+function hitungBingkai() {
+  const tegak = LAYAR.w < LAYAR.h * 0.8, ganti = tegak !== RUMAH.tegak;
+  Object.assign(RUMAH, { tegak, yaw: 0, h: 21, x: 0, z: 0 });
+  CAM_H_MAX = 30;
+  if (tegak && world) {
+    const el = 1.08, kam = camera.clone(), v = new THREE.Vector3(), arah = new THREE.Vector3(Math.cos(el), Math.sin(el), 0);
+    const atas = 1 - 2 * 66 / LAYAR.h, bawah = -1 + 2 * 50 / LAYAR.h;
+    const xs = world.spots.map(s => s.x), zs = world.spots.map(s => s.z);
+    let cx = (Math.min(...xs) + Math.max(...xs)) / 2; const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+    let d = 20;
+    for (; d < 80; d += 0.5) {
+      let kiri = 9, kanan = -9, y0 = 9, y1 = -9;
+      // dua putaran: geser pusat supaya jarak atas dan bawah seimbang, lalu ukur
+      for (let i = 0; i < 3; i++) {
+        kam.position.set(cx, 0.6, cz).addScaledVector(arah, d); kam.lookAt(cx, 0.6, cz); kam.updateMatrixWorld();
+        kiri = 9; kanan = -9; y0 = 9; y1 = -9;
+        for (const s of world.spots) for (const [dx, y, dz] of [[1.1, 0, 0], [-1.1, 0, 0], [0, 0, 1.1], [0, 0, -1.1], [0, 2, 0]]) {
+          v.set(s.x + dx, y, s.z + dz).project(kam);
+          kiri = Math.min(kiri, v.x); kanan = Math.max(kanan, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+        }
+        if (i < 2) cx -= ((y0 + y1) / 2 - (atas + bawah) / 2) * d * Math.tan(camera.fov * Math.PI / 360) / Math.sin(el);
+      }
+      if (kiri > -0.98 && kanan < 0.98 && y1 - y0 <= atas - bawah) break;
+    }
+    Object.assign(RUMAH, { yaw: Math.PI / 2, h: 0.6 + Math.sin(el) * d, x: cx, z: cz });
+    zoomK = Math.cos(el) * d / 14.9;
+    CAM_H_MAX = RUMAH.h + 8;
+  }
+  if (ganti) resetCam();
 }
 window.addEventListener('resize', fitCamera);
-fitCamera();
+if (window.ResizeObserver) new ResizeObserver(fitCamera).observe(canvas);
 
 function updateCamera(dt) {
   if (phase === 'celebrate') {
@@ -106,7 +145,8 @@ function updateCamera(dt) {
   const D = 14.9 * zoomK * zoomUser;
   // batas bawah: tidak boleh lebih rendah dari puncak pohon (CAM_MIN_H), sehingga tanah tidak tertembus
   const H = Math.min(CAM_H_MAX, Math.max(CAM_MIN_H, camH));
-  let pos = new THREE.Vector3(camTx + Math.sin(camYaw) * D, H, camTz + Math.cos(camYaw) * D);
+  let pos = new THREE.Vector3(camTx + Math.sin(camYaw) * D * zoomJari, 0.6 + (H - 0.6) * zoomJari, camTz + Math.cos(camYaw) * D * zoomJari);
+  if (pos.y < CAM_MIN_H) pos.y = CAM_MIN_H;
   camLook.set(camTx, 0.6, camTz);
   if (phase === 'menu') {
     orbit += dt * 0.12;
@@ -137,9 +177,10 @@ let camYaw = 0, camYawT = 0;
 // tinggi kamera (satuan dunia): 21 = pandangan atas default, 2.6 = sejajar puncak pohon
 let camH = 21, camHT = 21;
 const CAM_MIN_H = 2.6;   // batas bawah: puncak pohon, tanah tidak tertembus
-const CAM_H_MAX = 30;
+let CAM_H_MAX = 30;
 // pusat pandang yang bisa digeser (pan), dibatasi di dalam peta
 let camTx = 0, camTz = 0, camTxT = 0, camTzT = 0;
+let zoomJari = 1;   // cubit dua jari: mendekat (<1) atau menjauh, sambil menggeser peta
 const PAN_X = 11, PAN_Z = 7;
 const camDrag = { down: false, moved: false, x: 0, y: 0, sx: 0, sy: 0 };
 window.addEventListener('keydown', (e) => {
@@ -149,21 +190,37 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'r' || e.key === 'R') resetCam();
   if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') camHT = Math.min(CAM_H_MAX, camHT + 1.5);
   if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') camHT = Math.max(CAM_MIN_H, camHT - 1.5);
-  if (e.key === 'f' || e.key === 'F') { camTxT = 0; camTzT = 0; }   // pusat ke tengah peta
+  if (e.key === 'f' || e.key === 'F') { camTxT = RUMAH.x; camTzT = RUMAH.z; }   // pusat ke tengah peta
 });
+// geser pusat pandang searah layar (seperti menggeser peta)
+function geserPeta(dx, dy) {
+  const s = 0.022 * zoomK * zoomUser * zoomJari * (RUMAH.tegak ? 1.6 : 1);
+  const cs = Math.cos(camYaw), sn = Math.sin(camYaw);
+  const rx = cs, rz = -sn;        // arah kanan layar di tanah
+  const fx = -sn, fz = -cs;       // arah depan layar di tanah
+  camTxT = Math.max(-PAN_X, Math.min(PAN_X, camTxT - rx * dx * s + fx * dy * s));
+  camTzT = Math.max(-PAN_Z, Math.min(PAN_Z, camTzT - rz * dx * s + fz * dy * s));
+}
+const jari = new Map();
+function cubit(e) {
+  const ukur = () => { const [a, b] = [...jari.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+  if (jari.size !== 2) { jari.set(e.pointerId, { x: e.clientX, y: e.clientY }); return; }
+  const a = ukur(); jari.set(e.pointerId, { x: e.clientX, y: e.clientY }); const b = ukur();
+  zoomJari = Math.max(0.35, Math.min(1.3, zoomJari * a.d / b.d));
+  geserPeta(b.x - a.x, b.y - a.y);
+  camDrag.moved = true;
+}
+canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') jari.set(e.pointerId, { x: e.clientX, y: e.clientY }); }, true);
+for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, (e) => { jari.delete(e.pointerId); });
 window.addEventListener('pointermove', (e) => {
-  if (!camDrag.down) return;
+  if (jari.has(e.pointerId)) cubit(e);
+  if (!camDrag.down || jari.size > 1) return;
   const dx = e.clientX - camDrag.x;
-  if (Math.abs(e.clientX - camDrag.sx) + Math.abs(e.clientY - camDrag.sy) > 6) camDrag.moved = true;
+  // jari selalu sedikit bergoyang saat mengetuk, jadi batas gesernya lebih longgar daripada tetikus
+  if (Math.hypot(e.clientX - camDrag.sx, e.clientY - camDrag.sy) > (e.pointerType === 'touch' ? 14 : 5)) camDrag.moved = true;
   const dy = e.clientY - camDrag.y;
   if (camDrag.moved && camDrag.pan) {
-    // geser pusat pandang searah layar (seperti menggeser peta)
-    const s = 0.022 * zoomK * zoomUser;
-    const cs = Math.cos(camYaw), sn = Math.sin(camYaw);
-    const rx = cs, rz = -sn;        // arah kanan layar di tanah
-    const fx = -sn, fz = -cs;       // arah depan layar di tanah
-    camTxT = Math.max(-PAN_X, Math.min(PAN_X, camTxT - rx * dx * s + fx * dy * s));
-    camTzT = Math.max(-PAN_Z, Math.min(PAN_Z, camTzT - rz * dx * s + fz * dy * s));
+    geserPeta(dx, dy);
   } else if (camDrag.moved) {
     // putar horizontal, dan naik-turun tinggi kamera (geser ke atas = kamera naik)
     camYawT -= dx * 0.008;
@@ -172,9 +229,10 @@ window.addEventListener('pointermove', (e) => {
   camDrag.x = e.clientX; camDrag.y = e.clientY;
 });
 window.addEventListener('pointerup', () => { camDrag.down = false; });
+window.addEventListener('pointercancel', () => { camDrag.down = false; camDrag.moved = true; });
 // klik kanan atau Shift+geser = geser pusat pandang; klik kanan tidak memunculkan menu browser
 window.addEventListener('contextmenu', (e) => { if (e.target === canvas) e.preventDefault(); });
-function resetCam() { camYawT = 0; camHT = 21; camTxT = 0; camTzT = 0; }
+function resetCam() { camYawT = RUMAH.yaw; camHT = RUMAH.h; camTxT = RUMAH.x; camTzT = RUMAH.z; zoomUser = 1; zoomJari = 1; }
 
 /* =============================== dunia & level =============================== */
 let phase = 'menu';   // 'menu' | 'play' | 'paused' | 'over' | 'won' | 'gameWon'
@@ -185,10 +243,11 @@ function buildLevelWorld(idx) {
   const L = LEVELS[idx];
   G.setup(idx);
   world = buildWorld(scene, L, G);
+  fitCamera();
   const tint = GROUND_TINT[L.ground] || GROUND_TINT.grass;
   hemi.color.set(tint[0]); hemi.groundColor.set(tint[1]);
   scene.background = new THREE.Color(tint[2]);
-  scene.fog = new THREE.Fog(tint[2], 46, 120);
+  scene.fog = new THREE.Fog(tint[2], 60, 140);
   for (const r of towerRoots.values()) scene.remove(r.root);
   towerRoots.clear();
   for (const o of enemyObjs.values()) { scene.remove(o.root); scene.remove(o.hpBar); }
@@ -201,6 +260,7 @@ function buildLevelWorld(idx) {
   projObjs.clear();
 }
 
+fitCamera();
 let previewIdx = 0;
 function onPreview(idx) {
   previewIdx = idx;
@@ -212,6 +272,7 @@ function onLevelLoaded() {
   phase = 'play';
   buildLevelWorld(G.levelIdx);
   flyT = 0;
+  resetCam();
   UI.setHud(G);
   AU.play('click');
   UI.banner('Level ' + (G.levelIdx + 1) + ' · ' + LEVELS[G.levelIdx].name, '#ffe066');
@@ -224,8 +285,8 @@ const ptr = new THREE.Vector2();
 let hoverSpot = null;
 
 function pointerNDC(e) {
-  ptr.x = (e.clientX / window.innerWidth) * 2 - 1;
-  ptr.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  ptr.x = ((e.clientX - LAYAR.x) / LAYAR.w) * 2 - 1;
+  ptr.y = -((e.clientY - LAYAR.y) / LAYAR.h) * 2 + 1;
   ray.setFromCamera(ptr, camera);
 }
 
@@ -233,6 +294,20 @@ function spotAt() {
   if (!world) return null;
   const hits = ray.intersectObjects(world.spots.map(s => s.hit), false);
   return hits.length ? hits[0].object.userData.spot : null;
+}
+// lingkaran terdekat dari titik ketuk, dihitung di layar: seluruh lingkaran (minimal selebar jari) bisa diketuk
+function spotNear(cx, cy) {
+  if (!world) return null;
+  let best = null, bd = 1e9;
+  const kn = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+  for (const s of world.spots) {
+    const c = projectToScreen(s.x, 0.1, s.z);
+    if (c.behind) continue;
+    const t = projectToScreen(s.x + kn.x * 0.95, 0.1, s.z + kn.z * 0.95);
+    const d = Math.hypot(c.x - cx, c.y - cy);
+    if (d <= Math.max(26, Math.hypot(t.x - c.x, t.y - c.y) * 1.1) && d < bd) { bd = d; best = s.i; }
+  }
+  return best;
 }
 function towerAt() {
   const roots = [...towerRoots.values()].map(r => r.root);
@@ -254,6 +329,7 @@ canvas.addEventListener('pointermove', (e) => {
 
 canvas.addEventListener('pointerdown', (e) => {
   AU.unlock();
+  if (jari.size > 1) { camDrag.moved = true; return; }
   camDrag.down = true; camDrag.moved = false; camDrag.pan = e.shiftKey || e.button === 2;
   camDrag.x = camDrag.sx = e.clientX; camDrag.y = camDrag.sy = e.clientY;
 });
@@ -262,10 +338,11 @@ canvas.addEventListener('pointerup', (e) => {
   if (camDrag.moved) return;
   if (phase === 'menu' || phase === 'over' || phase === 'won' || phase === 'gameWon' || phase === 'celebrate') return;
   pointerNDC(e);
-  const t = towerAt();
+  let t = towerAt(), s = null;
+  if (!t) { s = spotAt(); if (s === null) s = spotNear(e.clientX, e.clientY); }
+  if (s !== null) t = G.towers.find(tw => tw.spot === s) || null;
   if (t) { UI.closeRadial(); openUpgradeMenu(t); return; }
-  const s = spotAt();
-  if (s !== null && !G.towers.some(tw => tw.spot === s)) { UI.closeRadial(); openBuildMenu(s); return; }
+  if (s !== null) { UI.closeRadial(); openBuildMenu(s); return; }
   UI.closeRadial();
 });
 
@@ -274,13 +351,13 @@ function spotScreen(i) {
   return () => {
     // titik di permukaan tanah, supaya menu bangun tidak melayang
     const v = new THREE.Vector3(s.x, 0.05, s.z).project(camera);
-    return { x: (v.x + 1) / 2 * window.innerWidth, y: (-v.y + 1) / 2 * window.innerHeight };
+    return { x: LAYAR.x + (v.x + 1) / 2 * LAYAR.w, y: LAYAR.y + (-v.y + 1) / 2 * LAYAR.h };
   };
 }
 function towerScreen(t) {
   return () => {
     const v = new THREE.Vector3(toW(t.x, t.y).x, 2.4, toW(t.x, t.y).z).project(camera);
-    return { x: (v.x + 1) / 2 * window.innerWidth, y: (-v.y + 1) / 2 * window.innerHeight };
+    return { x: LAYAR.x + (v.x + 1) / 2 * LAYAR.w, y: LAYAR.y + (-v.y + 1) / 2 * LAYAR.h };
   };
 }
 
@@ -425,6 +502,7 @@ document.getElementById('btnMenu').onclick = () => {
   UI.overlay('Jeda', 'Permainan dijeda. Lanjutkan, ulangi level ini, atau kembali ke menu.', [
     { label: 'Lanjutkan', primary: true, fn: () => { UI.hideOverlay(); if (phase === 'paused') togglePause(); } },
     { label: 'Ulangi level', fn: () => { UI.hideOverlay(); G.loadLevel(G.levelIdx, G.diffKey); } },
+    ...(getComputedStyle(document.getElementById('camPanel')).display === 'none' ? [{ label: 'Kembalikan kamera', fn: () => { resetCam(); UI.hideOverlay(); if (phase === 'paused') togglePause(); } }] : []),
     { label: 'Menu awal', fn: () => showStartMenu() }
   ]);
 };
@@ -474,7 +552,7 @@ function popAt(x, y, z, text, color = '#fff', big = false) {
 const floaters = [];
 function projectToScreen(x, y, z) {
   const v = new THREE.Vector3(x, y, z).project(camera);
-  return { x: (v.x + 1) / 2 * window.innerWidth, y: (-v.y + 1) / 2 * window.innerHeight, behind: v.z > 1 };
+  return { x: LAYAR.x + (v.x + 1) / 2 * LAYAR.w, y: LAYAR.y + (-v.y + 1) / 2 * LAYAR.h, behind: v.z > 1 };
 }
 function updateFloaters(dt) {
   for (let i = floaters.length - 1; i >= 0; i--) {
@@ -624,8 +702,10 @@ function onBoom(x, y, r) {
 
 function onWaveStart(wave, boss) {
   AU.play('wave');
-  if (boss) { UI.banner('BOSS DATANG!', '#ff7ab0'); setTimeout(() => AU.play('boss'), 350); }
-  else UI.banner('Gelombang ' + wave, '#ffe066');
+  if (boss) setTimeout(() => AU.play('boss'), 350);
+  const n = {};
+  for (const q of G.spawnQ) n[q.kind] = (n[q.kind] || 0) + 1;
+  UI.waveInfo(wave, G.totalWaves, G.spawnQ.length, Object.keys(ENEMY).filter(k => n[k]).map(k => ({ n: n[k], nama: ENEMY[k].label.split(' ')[0], sifat: ENEMY[k].sifat, col: ENEMY[k].col })), boss);
   UI.setHud(G);
 }
 function onWaveEnd(wave, bonus) {
@@ -655,6 +735,7 @@ const TOWER_SCALE = 1.1;    // ukuran tower di peta
 const TYPE_SCALE = { bomb: 0.7, sniper: 0.95 };   // meriam dibuat lebih kecil agar tidak mendominasi
 function towerScale(type) { return TOWER_SCALE * (TYPE_SCALE[type] || 1); }
 function $hudOff(off) {
+  document.body.classList.toggle('bermain', !off);
   document.getElementById('hud').style.display = off ? 'none' : 'flex';
   document.getElementById('bottom').style.display = off ? 'none' : 'flex';
 }
@@ -1294,6 +1375,7 @@ window.TD = {
   camYaw: () => camYaw, setCam: (r) => { camYawT = r; }, openShop, openBoard,
   muzzleOf: (id) => { const r = towerRoots.get(id); if (!r || !r.muzzle) return null; const v = new THREE.Vector3(); r.muzzle.getWorldPosition(v); return v.toArray().map(n => +n.toFixed(2)); },
   camH: () => camH, setH: (v) => { camHT = v; }, setPan: (x, z) => { camTxT = x; camTzT = z; }, camPos: () => camera.position.toArray(),
+  dipilih: () => UI.isRadialOpen() ? radialSpot : null, spotNear,
   bars: () => scene.children.filter(c => c.userData && c.userData.isBar).length,
   enemyObjs: () => enemyObjs.size, dyingCount: () => dying.length,
   testWin: () => { G.phase = 'won'; onWon(G.levelIdx, false); }, celebrating: () => !!celeb,
