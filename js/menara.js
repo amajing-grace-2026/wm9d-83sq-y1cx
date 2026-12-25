@@ -885,3 +885,5 @@ export function buildTower(type, lvl, skinId = 'klasik') {
   rig.update(0.001, null, 0.1);
   return rig;
 }
+// dipakai tools/poster.html untuk memotret tokoh tanpa alas
+export { RAKIT, gabung };
