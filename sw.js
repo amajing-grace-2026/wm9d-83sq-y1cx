@@ -1,9 +1,9 @@
 // Service worker Amajing Defender — jaringan dulu, cache cadangan saat offline.
 // Naikkan CACHE setiap rilis.
-const CACHE = 'tower-defense-v21';
+const CACHE = 'tower-defense-v22';
 const CORE = ['./', './index.html', './manifest.webmanifest', './brand/logo-kecil-gelap.svg',
   './brand/ikon-192.png', './brand/favicon-32.png', './brand/ikon-512.png',
-  './js/main.js', './js/data.js', './js/logic.js', './js/models.js', './js/world.js', './js/fx.js', './js/ui.js', './js/audio.js', './js/skins.js', './js/scores.js',
+  './js/main.js', './js/data.js', './js/logic.js', './js/models.js', './js/figur.js', './js/menara.js', './js/world.js', './js/fx.js', './js/ui.js', './js/audio.js', './js/skins.js', './js/scores.js',
   './vendor/three.module.min.js'];
 
 self.addEventListener('install', e => {

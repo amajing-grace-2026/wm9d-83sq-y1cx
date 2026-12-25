@@ -62,6 +62,7 @@ export function buildWorld(scene, level, G) {
   const edgeMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(level.pc).multiplyScalar(1.18), roughness: 0.8 });
   const W_PATH = 1.3;
   const laneCurves = [];
+  const semuaRuas = G.paths.flatMap(P => { const q = P.pts.map(([x, y]) => toW(x, y)); return q.slice(1).map((b, i) => [q[i], b]); });
   for (const P of G.paths) {
     const pts = P.pts.map(([x, y]) => toW(x, y));
     laneCurves.push(pts);
@@ -78,11 +79,21 @@ export function buildWorld(scene, level, G) {
       for (const side of [-1, 1]) {
         const off = W_PATH / 2 + 0.06;
         const nx = -Math.sin(ang) * off * side, nz = Math.cos(ang) * off * side;
-        const edge = new THREE.Mesh(new THREE.BoxGeometry(len + 0.05, 0.16, 0.16), edgeMat);
-        edge.position.set(mx + nx, 0.09, mz + nz);
-        edge.rotation.y = -ang;
-        edge.castShadow = true; edge.receiveShadow = true;
-        group.add(edge);
+        // tepi batu diputus di persimpangan supaya tidak melintang di atas jalan
+        const c = Math.cos(ang), s = Math.sin(ang), n = Math.max(1, Math.round(len / 0.12)), d = len / n;
+        for (let k = 0, dari = -1; k <= n; k++) {
+          const t = -len / 2 + (k + 0.5) * d, ex = mx + nx + c * t, ez = mz + nz + s * t;
+          const bebas = k < n && semuaRuas.every(([p, q]) => jarakRuas(ex, ez, p, q) > W_PATH / 2 + 0.02);
+          if (bebas) { if (dari < 0) dari = k; continue; }
+          if (dari < 0) continue;
+          const pj = (k - dari) * d, tt = -len / 2 + dari * d + pj / 2;
+          const edge = new THREE.Mesh(new THREE.BoxGeometry(pj, 0.16, 0.16), edgeMat);
+          edge.position.set(mx + nx + c * tt, 0.09, mz + nz + s * tt);
+          edge.rotation.y = -ang;
+          edge.castShadow = true; edge.receiveShadow = true;
+          group.add(edge);
+          dari = -1;
+        }
       }
     }
     for (const p of pts) {
@@ -131,21 +142,27 @@ export function buildWorld(scene, level, G) {
   });
 
   // panah berjalan di setiap jalur (memberi arah aliran monster)
-  const chevGeo = new THREE.ConeGeometry(0.16, 0.36, 4);
-  const chevMat = new THREE.MeshBasicMaterial({ color: '#fff3a0', transparent: true, opacity: 0.85, depthWrite: false });
+  // Rebah di permukaan jalan: kuning terang dengan bingkai hitam, seperti rambu, supaya jelas di semua warna jalan.
+  const chevGeo = chevronGeo();
+  const chevMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false, side: THREE.DoubleSide });
   const chevrons = [];
   laneCurves.forEach((pts, li) => {
     const total = pts.reduce((acc, p, i) => (i ? acc + Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) : 0), 0);
     // jarak antar panah dua kali lipat: jumlah panah dikurangi 50%
-    const count = Math.max(2, Math.round(total / 3));
+    const count = Math.max(1, Math.round(total / 3));
+    // ruas yang sudah punya panah dari jalur lain dilewati, supaya panah tidak bertumpuk
+    const tampil = ruasSendiri(pts, total, laneCurves.slice(0, li));
     const mesh = new THREE.InstancedMesh(chevGeo, chevMat, count);
+    mesh.frustumCulled = false;
     group.add(mesh);
-    chevrons.push({ mesh, pts, total, count, li });
+    chevrons.push({ mesh, tampil, pts, total, count, li });
   });
 
   // dekorasi: pohon, batu, bunga (menghindari jalur dan titik bangun)
   const trees = [], rocks = [], flowers = [], bushes = [];
   const onPath = (x, y) => G.distToPath(x, y) > 42 && G.spots.every(([sx, sy]) => Math.hypot(x - sx, y - sy) > 40);
+  // pohon tidak tumbuh tepat di depan titik bangun, supaya tower dan skin-nya terlihat
+  const menutupi = (x, y) => G.spots.some(([sx, sy]) => Math.abs(x - sx) < 52 && y > sy - 10 && y < sy + 85);
   let seed = levelSeed(level);
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 1000; i++) {
@@ -157,9 +174,9 @@ export function buildWorld(scene, level, G) {
     if (level.ground === 'snow' || level.ground === 'sand' || level.ground === 'rock') {
       if (r < 0.5) rocks.push({ x: w.x, z: w.z, s: s * 0.8 });
       else if (r < 0.85) flowers.push({ x: w.x, z: w.z });
-      else trees.push({ x: w.x, z: w.z, s: s * 0.8 });
+      else if (!menutupi(px, py)) trees.push({ x: w.x, z: w.z, s: s * 0.8 });
     } else {
-      if (r < 0.25) trees.push({ x: w.x, z: w.z, s });
+      if (r < 0.25) { if (!menutupi(px, py)) trees.push({ x: w.x, z: w.z, s }); }
       else if (r < 0.42) bushes.push({ x: w.x, z: w.z, s });
       else if (r < 0.6) rocks.push({ x: w.x, z: w.z, s: s * 0.7 });
       else flowers.push({ x: w.x, z: w.z });
@@ -225,15 +242,53 @@ export function animateWorld(world, t) {
         }
         acc += seg;
       }
-      _q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, 0, dz));
-      _q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0));
-      _p.set(px, 0.2, pz);
-      _s.set(1, 1, 1);
+      _q.setFromAxisAngle(_atas, Math.atan2(-dz, dx));
+      _p.set(px, 0.14, pz);
+      // mengecil di ujung jalur supaya tidak muncul dan hilang tiba-tiba
+      _s.setScalar(Math.max(0.001, Math.min(1, u * c.total / 0.6, (1 - u) * c.total / 0.6, c.tampil[Math.min(c.tampil.length - 1, Math.round(target / 0.1))])));
       _m.compose(_p, _q, _s);
       c.mesh.setMatrixAt(k, _m);
     }
     c.mesh.instanceMatrix.needsUpdate = true;
   }
+}
+
+const _atas = new THREE.Vector3(0, 1, 0);
+// panah siku rebah menghadap +x: lapisan bawah hitam (bingkai), lapisan atas kuning
+function chevronGeo() {
+  const siku = (t, w, l, y, col) => {   // t = tebal lengan, w = setengah lebar, l = maju ujung
+    const s = [[l, 0], [l - w, w], [l - w - t, w], [l - t, 0], [l - w - t, -w], [l - w, -w]];
+    const p = [[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5]].flat().map(i => s[i]);
+    const c = new THREE.Color(col);
+    return { pos: p.flatMap(([x, z]) => [x, y, z]), col: p.flatMap(() => [c.r, c.g, c.b]) };
+  };
+  const bawah = siku(0.5, 0.52, 0.45, 0, '#1a1208'), atas = siku(0.27, 0.42, 0.34, 0.012, '#ffe11a');
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([...bawah.pos, ...atas.pos], 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute([...bawah.col, ...atas.col], 3));
+  return g;
+}
+function jarakRuas(x, z, a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+}
+// ukuran panah (0..1) tiap 0,1 satuan sepanjang jalur: 0 di ruas yang sudah dipakai jalur lain
+function ruasSendiri(pts, total, lain) {
+  const n = Math.ceil(total / 0.1) + 1, pakai = [], out = [];
+  let i = 1, awal = 0;
+  for (let k = 0; k < n; k++) {
+    const d = Math.min(total, k * 0.1);
+    let seg = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    while (d > awal + seg && i < pts.length - 1) { awal += seg; i++; seg = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); }
+    const f = (d - awal) / seg, x = pts[i - 1].x + (pts[i].x - pts[i - 1].x) * f, z = pts[i - 1].z + (pts[i].z - pts[i - 1].z) * f;
+    pakai.push(lain.some(q => q.slice(1).some((b, j) => jarakRuas(x, z, q[j], b) < 0.3)));
+  }
+  for (let k = 0; k < n; k++) {
+    let s = 99;
+    for (let j = Math.max(0, k - 14); j <= Math.min(n - 1, k + 14); j++) if (pakai[j]) s = Math.min(s, Math.abs(j - k) * 0.1);
+    out.push(Math.max(0, Math.min(1, (s - 0.7) / 0.6)));
+  }
+  return out;
 }
 
 function levelSeed(level) { return (level.name.length * 7919 + level.paths.length * 31) % 2147483647 || 17; }

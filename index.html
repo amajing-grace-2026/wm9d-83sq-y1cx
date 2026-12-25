@@ -155,7 +155,7 @@
   .card { width: 92px; background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.14); border-radius: 12px; padding: 4px; color: #fff; cursor: pointer; text-align: center; font-family: inherit; }
   .card:hover { background: rgba(255,255,255,.16); }
   .card.eq { border-color: #ffd34d; box-shadow: 0 0 10px rgba(255,211,77,.5); }
-  .card img { width: 80px; height: 80px; object-fit: contain; }
+  .card img { width: 100%; max-width: 120px; height: auto; aspect-ratio: 1; object-fit: contain; }
   .card .cn { font-size: 12px; font-weight: 800; }
   .card .cp { font-size: 11px; color: #ffe066; }
   .board .boardList { padding-left: 22px; margin: 0; }
@@ -174,8 +174,9 @@
   #camPanel .camLbl { font-size: 11px; color: #cfe6d6; font-weight: 700; }
   #camPanel button { min-width: 34px; }
   @media (max-width: 760px) {
-    #camPanel { bottom: 150px; right: 8px; }
-    #camPanel input[type=range] { width: 80px; }
+    #camPanel { bottom: 150px; left: 8px; right: 8px; }
+    #camPanel input[type=range] { width: 0; flex: 1 1 0; min-width: 40px; }
+    #camPanel button { flex: none; }
     .hudL .sub { display: none; }
     .hudC { font-size: 13px; }
     .stat b { font-size: 16px; }

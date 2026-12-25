@@ -2,7 +2,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { TOWERS, TOWER_KEYS, LEVELS, ELEM, ENEMY, COMBO_INFO } from './data.js';
 import { createGame } from './logic.js';
-import { buildTower, buildEnemy, buildProjectile } from './models.js';
+import { buildEnemy, buildProjectile } from './models.js';
+import { buildTower } from './menara.js';
 import { buildWorld, toW, animateWorld } from './world.js';
 import { createFx } from './fx.js';
 import * as UI from './ui.js';
@@ -538,7 +539,9 @@ function onFire(t, target, ang, s) {
   fx.burst(mx, 1.3, mz, [TOWERS[type].accent || '#ffffff', '#ffffff'], 4, 2, 0.25, 0.6, 2);
   if (type === 'sniper') {
     const tw = worldOf(target.x, target.y);
-    fx.tracer(new THREE.Vector3(w.x, 1.6, w.z), new THREE.Vector3(tw.x, 1.2, tw.z), TOWERS[type].accent);
+    const ml = new THREE.Vector3(w.x, 1.2, w.z);
+    if (r && r.muzzle) r.muzzle.getWorldPosition(ml);
+    fx.tracer(ml, new THREE.Vector3(tw.x, 1.2, tw.z), TOWERS[type].accent);
   }
 }
 
@@ -770,13 +773,14 @@ function openShop() {
         const eq = equipped(k) === s.id;
         const card = document.createElement('button');
         card.className = 'card' + (eq ? ' eq' : '');
-        card.innerHTML = '<img src="' + renderPreview(k, 1, s.id) + '" alt=""><div class="cn">' + esc(s.name) + '</div><div class="cp">'
+        card.innerHTML = '<img src="' + (pvCache[k + '|1|' + s.id] || KOSONG) + '" alt=""><div class="cn">' + esc(s.name) + '</div><div class="cp">'
           + (own ? (eq ? 'Dipakai' : 'Dimiliki') : s.price + ' 🪙') + '</div>';
         card.onclick = () => {
           if (own) { equip(k, s.id); refreshThumbs(); AU.play('click'); confirmEl.style.display = 'none'; render(); return; }
           AU.play('click');
           showConfirm(k, s, render);
         };
+        fotoNanti(card.firstChild, k, s.id);
         cards.appendChild(card);
       }
       row.appendChild(cards);
@@ -857,6 +861,21 @@ function showStartMenu() {
   UI.setHud(G);
 }
 
+// lampu dan kamera untuk foto tower (menu bangun, kartu toko, pratinjau putar)
+const POSE_FOTO = 0.55;
+function panggungFoto(sc) {
+  sc.add(new THREE.HemisphereLight('#ffffff', '#b9a9a4', 1.8));
+  const a = new THREE.DirectionalLight('#fff4e0', 2.4); a.position.set(-3, 6, 5); sc.add(a);
+  const b = new THREE.DirectionalLight('#9fd0ff', 1.3); b.position.set(4, 3, -4); sc.add(b);
+  const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50);
+  return cam;
+}
+// atur jarak kamera supaya tower pas di bingkai, dari yang tiarap sampai yang bertopi tinggi
+function bidik(cam, root) {
+  const b = new THREE.Box3().setFromObject(root), t = b.max.y - b.min.y;
+  const jarak = Math.max(t * 1.12, 2.45) / 2 / Math.tan(cam.fov * Math.PI / 360) + 0.95, y = b.min.y + t * 0.47;
+  cam.position.set(0, y + jarak * 0.26, jarak * 0.966); cam.lookAt(0, y, 0);
+}
 /* =============================== thumbnail tower (2D untuk menu) =============================== */
 const THUMBS = {};
 function makeThumbs() {
@@ -867,16 +886,13 @@ function makeThumbs() {
   r.setSize(160, 160, false);
   r.toneMapping = THREE.ACESFilmicToneMapping;
   const sc = new THREE.Scene();
-  sc.add(new THREE.HemisphereLight('#ffffff', '#6b5a48', 1.5));
-  const d = new THREE.DirectionalLight('#ffffff', 2.2); d.position.set(-3, 6, 4); sc.add(d);
-  const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
-  cam.position.set(0, 2.9, 5.4);
-  cam.lookAt(0, 1.0, 0);
+  const cam = panggungFoto(sc);
   for (const k of TOWER_KEYS) {
     THUMBS[k] = [];
     for (let l = 0; l < 4; l++) {
       const rig = buildTower(k, l, equipped(k));
-      sc.add(rig.root);
+      rig.root.rotation.y = POSE_FOTO;
+      sc.add(rig.root); bidik(cam, rig.root);
       r.render(sc, cam);
       THUMBS[k][l] = c.toDataURL('image/png');
       sc.remove(rig.root);
@@ -888,6 +904,20 @@ function makeThumbs() {
 // pratinjau satu tower dengan skin tertentu (dipakai di toko skin)
 let pvR = null, pvS = null, pvCam = null, pvC = null;
 const pvCache = {};
+// foto kartu dibuat satu per frame supaya toko langsung terbuka di HP
+const KOSONG = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+const antrean = [];
+function fotoNanti(img, type, skinId) {
+  if (pvCache[type + '|1|' + skinId]) return;
+  antrean.push([img, type, skinId]);
+  if (antrean.length === 1) requestAnimationFrame(fotoSatu);
+}
+function fotoSatu() {
+  const [img, type, skinId] = antrean[0];
+  if (img.isConnected) img.src = renderPreview(type, 1, skinId);
+  antrean.shift();
+  if (antrean.length) requestAnimationFrame(fotoSatu);
+}
 function renderPreview(type, lvl, skinId) {
   const key = type + '|' + lvl + '|' + skinId;
   if (pvCache[key]) return pvCache[key];
@@ -898,14 +928,11 @@ function renderPreview(type, lvl, skinId) {
     pvR.setPixelRatio(1); pvR.setSize(320, 320, false);
     pvR.toneMapping = THREE.ACESFilmicToneMapping;
     pvS = new THREE.Scene();
-    pvS.add(new THREE.HemisphereLight('#ffffff', '#6b5a48', 1.5));
-    const d = new THREE.DirectionalLight('#ffffff', 2.2); d.position.set(-3, 6, 4); pvS.add(d);
-    pvCam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
-    pvCam.position.set(0, 2.9, 5.4);
-    pvCam.lookAt(0, 1.0, 0);
+    pvCam = panggungFoto(pvS);
   }
   const rig = buildTower(type, lvl, skinId);
-  pvS.add(rig.root);
+  rig.root.rotation.y = POSE_FOTO;
+  pvS.add(rig.root); bidik(pvCam, rig.root);
   pvR.render(pvS, pvCam);
   const url = pvC.toDataURL('image/png');
   pvS.remove(rig.root);
@@ -924,14 +951,13 @@ function spinPreview(type, skinId) {
   r.setSize(R, R, false);
   r.toneMapping = THREE.ACESFilmicToneMapping;
   const sc = new THREE.Scene();
-  sc.add(new THREE.HemisphereLight('#ffffff', '#6b5a48', 1.5));
-  const d = new THREE.DirectionalLight('#ffffff', 2.2); d.position.set(-3, 6, 4); sc.add(d);
-  const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
-  cam.position.set(0, 2.9, 5.4); cam.lookAt(0, 1.0, 0);
+  const cam = panggungFoto(sc);
   const pivot = new THREE.Group(); sc.add(pivot);
-  pivot.add(buildTower(type, 1, skinId).root);
+  const rig = buildTower(type, 1, skinId);   // ikut bergerak dan menembak sesekali
+  pivot.add(rig.root); bidik(cam, rig.root);
+  let isi = 1;
 
-  let yaw = 0, vel = 0, auto = true, drag = null, lastStep = 0;
+  let yaw = POSE_FOTO, vel = 0, auto = true, drag = null, lastStep = 0;
   const hint = document.createElement('div');
   hint.className = 'spinHint';
   hint.textContent = 'Geser untuk memutar 360°';
@@ -962,6 +988,8 @@ function spinPreview(type, skinId) {
       if (auto) yaw += dt * 0.6;
       else { yaw += vel; vel *= 0.93; }
     }
+    isi -= dt / 1.8; if (isi <= 0) { isi = 1; rig.fire(); }
+    rig.update(dt, null, isi);
     pivot.rotation.y = yaw;
     r.render(sc, cam);
     requestAnimationFrame(frame);
@@ -1254,7 +1282,7 @@ requestAnimationFrame(loop);
 
 // hook untuk uji
 window.TD = {
-  G, simRun: (i, d) => G.simRun(i, d), step: (s) => G.step(s), THUMBS,
+  gambar: () => renderer.info.render, G, simRun: (i, d) => G.simRun(i, d), step: (s) => G.step(s), THUMBS,
   camYaw: () => camYaw, setCam: (r) => { camYawT = r; }, openShop, openBoard,
   muzzleOf: (id) => { const r = towerRoots.get(id); if (!r || !r.muzzle) return null; const v = new THREE.Vector3(); r.muzzle.getWorldPosition(v); return v.toArray().map(n => +n.toFixed(2)); },
   camH: () => camH, setH: (v) => { camHT = v; }, setPan: (x, z) => { camTxT = x; camTzT = z; }, camPos: () => camera.position.toArray(),
