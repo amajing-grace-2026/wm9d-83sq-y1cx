@@ -41,8 +41,72 @@ const G = {
   ico: (r) => new THREE.IcosahedronGeometry(r, 1)
 };
 
+/* Lebur: semua mesh di bawah `induk` (kecuali yang lolos `lewati`) dijadikan satu mesh per material.
+   Bagian polos memakai warna titik, jadi warna berbeda pun cukup sekali gambar. */
+const TOON_WARNA = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: GRAD });
+export function lebur(induk, lewati = () => false, warnaTitik = true) {
+  const kel = new Map(), buang = [];
+  induk.updateMatrixWorld(true);
+  const balik = induk.matrixWorld.clone().invert();
+  (function jalan(o) {
+    for (const c of o.children) {
+      if (lewati(c)) continue;
+      if (c.isMesh && !c.isInstancedMesh) {
+        const polos = warnaTitik && c.material.isMeshToonMaterial && !c.material.vertexColors && !(c.material.emissiveIntensity > 0 && c.material.emissive.getHex());
+        const k = polos ? TOON_WARNA : c.material;
+        if (!kel.has(k)) kel.set(k, []);
+        kel.get(k).push(c); buang.push(c);
+      }
+      jalan(c);
+    }
+  })(induk);
+  const hasil = [];
+  for (const [mt, daftar] of kel) {
+    const pos = [], nor = [], col = [], c3 = new THREE.Color(), v = new THREE.Vector3(), nm = new THREE.Matrix3(), m4 = new THREE.Matrix4();
+    for (const m of daftar) {
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, p = g.attributes.position, n = g.attributes.normal;
+      m4.multiplyMatrices(balik, m.matrixWorld); nm.getNormalMatrix(m4);
+      if (mt === TOON_WARNA) c3.copy(m.material.color);
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(m4); pos.push(v.x, v.y, v.z);
+        v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z);
+        if (mt === TOON_WARNA) col.push(c3.r, c3.g, c3.b);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    if (col.length) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const m = new THREE.Mesh(g, mt);
+    m.castShadow = daftar.some(q => q.castShadow); m.receiveShadow = daftar.some(q => q.receiveShadow);
+    hasil.push(m);
+  }
+  for (const c of buang) c.parent.remove(c);
+  for (const m of hasil) induk.add(m);
+  return hasil;
+}
+
 // ---------- musuh ----------
+// Cetakan dibuat sekali per jenis, lalu digandakan: bentuk dan material dipakai bersama, hanya badan yang punya material sendiri.
+const cetakan = new Map();
 export function buildEnemy(kind) {
+  if (!cetakan.has(kind)) {
+    const e = rakitMusuh(kind);
+    e.root.remove(e.hpBar);
+    e.bodyMesh.name = 'badan'; e.body.name = 'tubuh';
+    e.legs.forEach(l => { l.name = 'kaki'; });
+    for (const m of lebur(e.body, c => c === e.bodyMesh)) m.castShadow = false;
+    e.legs.forEach(l => l.children.forEach(m => { m.castShadow = false; }));
+    cetakan.set(kind, { root: e.root, col: e.col, barY: e.hpBar.position.y });
+  }
+  const C = cetakan.get(kind), root = C.root.clone(true);
+  const body = root.getObjectByName('tubuh'), bodyMesh = root.getObjectByName('badan');
+  bodyMesh.material = bodyMesh.material.clone();
+  const hpBar = makeHpBar(); hpBar.position.y = C.barY; root.add(hpBar);
+  return { root, body, legs: root.children.filter(o => o.name === 'kaki'), bodyMesh, hpBar, col: C.col, kind, walk: Math.random() * 6, squash: 0, flash: 0, baseY: 0 };
+}
+// versi utuh (mata terpisah), dipakai cetakan dan tools/poster.html
+export function rakitMusuh(kind) {
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);
   const legs = [];
@@ -140,10 +204,12 @@ export function buildEnemy(kind) {
     squash: 0, flash: 0, baseY: 0 };
 }
 
+const GEO_BAR = [new THREE.PlaneGeometry(0.9, 0.13), new THREE.PlaneGeometry(0.86, 0.09)];
+const MAT_BAR = new THREE.MeshBasicMaterial({ color: '#2a0a0a', depthTest: false, transparent: true, opacity: 0.8 });
 function makeHpBar() {
   const g = new THREE.Group();
-  const bg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.13), new THREE.MeshBasicMaterial({ color: '#2a0a0a', depthTest: false, transparent: true, opacity: 0.8 }));
-  const fg = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.09), new THREE.MeshBasicMaterial({ color: '#6fff7a', depthTest: false, transparent: true }));
+  const bg = new THREE.Mesh(GEO_BAR[0], MAT_BAR);
+  const fg = new THREE.Mesh(GEO_BAR[1], new THREE.MeshBasicMaterial({ color: '#6fff7a', depthTest: false, transparent: true }));
   fg.position.z = 0.001;
   g.add(bg); g.add(fg);
   g.userData.fg = fg;
@@ -153,7 +219,12 @@ function makeHpBar() {
 }
 
 // ---------- peluru ----------
+const cetakPeluru = new Map();
 export function buildProjectile(tower) {
+  if (!cetakPeluru.has(tower)) cetakPeluru.set(tower, rakitPeluru(tower));
+  return cetakPeluru.get(tower).clone(true);
+}
+function rakitPeluru(tower) {
   const g = new THREE.Group();
   if (tower === 'arrow') {
     g.add(M(G.cyl(0.02, 0.02, 0.8, 6), '#e6c48a', [0, 0, -0.1], [Math.PI / 2, 0, 0]));

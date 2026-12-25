@@ -32,13 +32,13 @@ export const TOWERS = {
     ]
   },
   spread: {
-    name: 'Pelontar', cost: 110, color: '#ff8a4c', accent: '#ff5fa2', elem: 'phys', range: 110, cd: 0.9, dmg: 5,
-    shots: 5, spreadA: 0.5, proj: 'line', speed: 420, char: 'shotgun',
-    desc: '5 peluru sekaligus, menyebar seperti kipas.',
+    name: 'Pelontar', cost: 110, color: '#ff8a4c', accent: '#ff5fa2', elem: 'phys', range: 110, cd: 0.9, dmg: 9,
+    shots: 5, spreadA: 0.28, pierce: 1, proj: 'line', speed: 420, char: 'shotgun',
+    desc: '5 peluru sekaligus, menyebar dan menembus satu musuh.',
     upg: [
-      { cost: 120, dmg: 7 },
-      { cost: 180, dmg: 9, shots: 7 },
-      { cost: 260, dmg: 12, shots: 9, spreadA: 0.7 }
+      { cost: 120, dmg: 13 },
+      { cost: 180, dmg: 16, shots: 7 },
+      { cost: 260, dmg: 20, shots: 9, spreadA: 0.36 }
     ]
   },
   bomb: {

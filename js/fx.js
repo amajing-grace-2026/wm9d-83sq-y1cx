@@ -4,11 +4,27 @@ import { THREE } from './models.js';
 export function createFx(scene) {
   const pGeoBox = new THREE.BoxGeometry(0.09, 0.09, 0.09);
   const pGeoSph = new THREE.SphereGeometry(0.06, 6, 5);
-  const pMats = new Map();
-  const pMat = (col) => {
-    if (!pMats.has(col)) pMats.set(col, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1 }));
-    return pMats.get(col);
+  // semua partikel sejenis digambar dalam satu panggilan (penting untuk HP)
+  const kolam = (geo, n, opt) => {
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: '#ffffff', ...opt }), n);
+    im.frustumCulled = false; im.count = 0; im.maks = n;
+    im.setColorAt(0, new THREE.Color('#ffffff'));
+    scene.add(im);
+    return im;
   };
+  const imKotak = kolam(pGeoBox, 700), imBola = kolam(pGeoSph, 700), imAsap = kolam(pGeoSph, 300, { transparent: true, opacity: 0.5, depthWrite: false });
+  const warna = new Map();
+  const pCol = (c) => { if (!warna.has(c)) warna.set(c, new THREE.Color(c)); return warna.get(c); };
+  const benda = (im, col) => { const o = new THREE.Object3D(); o.im = im; o.col = pCol(col); return o; };
+  function tulis(im, daftar) {
+    let n = 0;
+    for (const p of daftar) {
+      if (p.m.im !== im || n >= im.maks) continue;
+      p.m.updateMatrix(); im.setMatrixAt(n, p.m.matrix); im.setColorAt(n, p.m.col); n++;
+    }
+    im.count = n; im.visible = n > 0;
+    if (n) { im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; }
+  }
   const parts = [];   // { m, v, life, max, g, spin, grow }
   const rings = [];   // { m, life, max, r0, r1 }
   const beams = [];   // { line, life, max }
@@ -21,12 +37,11 @@ export function createFx(scene) {
     for (let i = 0; i < n; i++) {
       const cs = colors[(Math.random() * colors.length) | 0];
       const boxy = Math.random() < 0.5;
-      const m = new THREE.Mesh(boxy ? pGeoBox : pGeoSph, pMat(cs));
+      const m = benda(boxy ? imKotak : imBola, cs);
       const s = size * (0.6 + Math.random() * 0.8);
       m.scale.setScalar(s);
       m.position.set(x, y, z);
       m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-      scene.add(m);
       const a = Math.random() * Math.PI * 2;
       const up = 0.4 + Math.random() * 0.9;
       const sp = speed * (0.45 + Math.random() * 0.75);
@@ -46,11 +61,10 @@ export function createFx(scene) {
 
   function puff(x, y, z, n = 5, col = '#ffffff', size = 0.35) {
     for (let i = 0; i < n; i++) {
-      const m = new THREE.Mesh(pGeoSph, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.7, depthWrite: false }));
+      const m = benda(imAsap, col);
       m.position.set(x + (Math.random() - 0.5) * 0.5, y + Math.random() * 0.3, z + (Math.random() - 0.5) * 0.5);
-      m.scale.setScalar(size * (0.6 + Math.random()));
-      scene.add(m);
-      puffs.push({ m, v: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.9 + Math.random() * 0.6, (Math.random() - 0.5) * 0.6), life: 0.9 + Math.random() * 0.5, max: 1.4 });
+      const s0 = size * (0.6 + Math.random());
+      puffs.push({ m, s0, v: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.9 + Math.random() * 0.6, (Math.random() - 0.5) * 0.6), life: 0.9 + Math.random() * 0.5, max: 1.4 });
     }
   }
 
@@ -89,7 +103,7 @@ export function createFx(scene) {
     for (let i = parts.length - 1; i >= 0; i--) {
       const p = parts[i];
       p.life -= dt;
-      if (p.life <= 0) { scene.remove(p.m); parts.splice(i, 1); continue; }
+      if (p.life <= 0) { parts.splice(i, 1); continue; }
       p.v.y -= p.g * dt;
       p.m.position.addScaledVector(p.v, dt);
       if (p.m.position.y < 0.05) { p.m.position.y = 0.05; p.v.y *= -0.35; p.v.x *= 0.6; p.v.z *= 0.6; }
@@ -115,12 +129,14 @@ export function createFx(scene) {
     for (let i = puffs.length - 1; i >= 0; i--) {
       const p = puffs[i];
       p.life -= dt;
-      if (p.life <= 0) { scene.remove(p.m); p.m.material.dispose(); puffs.splice(i, 1); continue; }
+      if (p.life <= 0) { puffs.splice(i, 1); continue; }
       p.m.position.addScaledVector(p.v, dt);
       p.v.multiplyScalar(0.96);
-      p.m.scale.multiplyScalar(1 + dt * 0.8);
-      p.m.material.opacity = Math.max(0, p.life / p.max) * 0.7;
+      // mengembang lalu mengecil habis
+      const k = Math.max(0, p.life / p.max);
+      p.m.scale.setScalar(p.s0 * (1 + (1 - k) * 0.9) * Math.min(1, k * 2.5) + 0.001);
     }
+    tulis(imKotak, parts); tulis(imBola, parts); tulis(imAsap, puffs);
   }
 
   return { burst, ring, puff, lightning, tracer, update, counts: () => ({ parts: parts.length, rings: rings.length, beams: beams.length }) };

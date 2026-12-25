@@ -138,7 +138,7 @@ export function createGame(ev) {
     G.lives = G.level.lives + DIFF[G.diffKey].lives;
     G.waveNo = 0; G.waveTotal = 0; G.leaks = {};
     G.towers = []; G.enemies = []; G.projs = []; G.spawnQ = []; G.spawnT = 0;
-    G.waveActive = false; G.speed = 1; G.phase = 'play'; G.lastBuild = null;
+    G.waveActive = false; G.phase = 'play'; G.lastBuild = null;
     emit('level', { idx });
   };
 
@@ -170,8 +170,9 @@ export function createGame(ev) {
     return true;
   };
 
+  const boleh = (t) => !!t && G.towers.includes(t) && (G.phase === 'play' || G.phase === 'paused');
   G.upgrade = (t) => {
-    if (!t || t.lvl >= 3) return false;
+    if (!boleh(t) || t.lvl >= 3) return false;
     const cost = TOWERS[t.type].upg[t.lvl].cost;
     if (G.gold < cost) { emit('deny', { spot: t.spot, why: 'gold' }); return false; }
     G.gold -= cost;
@@ -182,7 +183,7 @@ export function createGame(ev) {
   };
 
   G.sell = (t) => {
-    if (!t) return;
+    if (!boleh(t)) return;   // tower yang sudah terjual tidak bisa dijual lagi
     const v = G.sellValue(t);
     G.gold += v;
     G.towers = G.towers.filter(x => x !== t);
@@ -190,8 +191,10 @@ export function createGame(ev) {
     emit('sell', { tower: t, value: v });
   };
 
+  // baru dibangun dan gelombang belum jalan: masih bisa dibatalkan dengan uang kembali penuh
+  G.bisaBatal = (t) => !!G.lastBuild && !G.waveActive && G.lastBuild.tower === t;
   G.undo = () => {
-    if (!G.lastBuild || G.waveActive) { emit('deny', { why: 'undo' }); return; }
+    if (!G.lastBuild || G.waveActive || !boleh(G.lastBuild.tower)) { emit('deny', { why: 'undo' }); return; }
     const t = G.lastBuild.tower;
     G.gold += G.lastBuild.cost;
     G.towers = G.towers.filter(x => x !== t);
@@ -317,13 +320,13 @@ export function createGame(ev) {
 
   function updateTowers(dt) {
     for (const t of G.towers) {
-      t.cool = (t.cool || 0) - dt;
+      t.cool = Math.max((t.cool || 0) - dt, -dt);
       if (t.cool > 0) continue;
       const s = stats(t);
       const target = pickTarget(t, s);
       if (!target) continue;
       fire(t, s, target);
-      t.cool = s.cd;
+      t.cool = s.cd + Math.max(t.cool, -dt);   // sisa waktu ikut dihitung: laju tembak sama di HP lambat dan cepat
     }
   }
 
@@ -373,11 +376,11 @@ export function createGame(ev) {
       e.age = (e.age || 0) + dt;
       if (e.slowT > 0) e.slowT -= dt; else e.slowA = 0;
       if (e.frozenT > 0) e.frozenT -= dt;
-      if (e.burnT > 0) { e.burnT -= dt; e.hp -= e.burnDps * dt; }
+      if (e.burnT > 0) { e.burnT -= dt; e.hp -= e.burnDps * dt; } else e.burnDps = 0;
       let pd = 0;
       for (const st of e.poison) { pd += st.dps; st.t -= dt; }
       e.poison = e.poison.filter(st => st.t > 0);
-      if (pd > 0) e.hp -= pd * dt;
+      if (pd > 0) e.hp -= pd * (ENEMY[e.kind].res.poison || 1) * dt;   // boss tahan racun, termasuk racun yang terus melukai
       if (e.hp <= 0) { killEnemy(e); continue; }
       let mult = 1;
       if (e.frozenT > 0) mult = 0;

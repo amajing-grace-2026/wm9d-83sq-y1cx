@@ -1,5 +1,5 @@
 // Dunia 3D: lantai, banyak jalur, gerbang masuk monster, dekorasi, dan titik bangun.
-import { THREE } from './models.js';
+import { THREE, lebur } from './models.js';
 
 // piksel logika (960x640) -> dunia 3D
 export const toW = (px, py) => ({ x: (px - 480) / 40, z: (py - 320) / 40 });
@@ -62,6 +62,7 @@ export function buildWorld(scene, level, G) {
   const edgeMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(level.pc).multiplyScalar(1.18), roughness: 0.8 });
   const W_PATH = 1.3;
   const laneCurves = [];
+  const jalan = new THREE.Group(); group.add(jalan);
   const semuaRuas = G.paths.flatMap(P => { const q = P.pts.map(([x, y]) => toW(x, y)); return q.slice(1).map((b, i) => [q[i], b]); });
   for (const P of G.paths) {
     const pts = P.pts.map(([x, y]) => toW(x, y));
@@ -75,7 +76,7 @@ export function buildWorld(scene, level, G) {
       seg.position.set(mx, 0.06, mz);
       seg.rotation.y = -ang;
       seg.receiveShadow = true; seg.castShadow = true;
-      group.add(seg);
+      jalan.add(seg);
       for (const side of [-1, 1]) {
         const off = W_PATH / 2 + 0.06;
         const nx = -Math.sin(ang) * off * side, nz = Math.cos(ang) * off * side;
@@ -91,7 +92,7 @@ export function buildWorld(scene, level, G) {
           edge.position.set(mx + nx + c * tt, 0.09, mz + nz + s * tt);
           edge.rotation.y = -ang;
           edge.castShadow = true; edge.receiveShadow = true;
-          group.add(edge);
+          jalan.add(edge);
           dari = -1;
         }
       }
@@ -100,12 +101,14 @@ export function buildWorld(scene, level, G) {
       const j = new THREE.Mesh(new THREE.CylinderGeometry(W_PATH / 2, W_PATH / 2, 0.12, 16), pathMat);
       j.position.set(p.x, 0.06, p.z);
       j.receiveShadow = true;
-      group.add(j);
+      jalan.add(j);
     }
   }
+  lebur(jalan, undefined, false);   // ratusan potongan jalan jadi dua mesh
 
   // gerbang masuk di awal setiap lane: cincin portal bercahaya + panah arah
-  const gates = [];
+  const gates = [], pilar = new THREE.Group(); group.add(pilar);
+  const matPilar = new THREE.MeshStandardMaterial({ color: '#d8cfbb', roughness: 0.8 }), matAtap = new THREE.MeshStandardMaterial({ color: '#c46b3a', roughness: 0.7 });
   G.paths.forEach((P, li) => {
     const s = toW(P.pts[0][0], P.pts[0][1]);
     const n = toW(P.pts[1][0], P.pts[1][1]);
@@ -113,16 +116,17 @@ export function buildWorld(scene, level, G) {
     const g = new THREE.Group();
     g.position.set(s.x, 0, s.z);
     g.rotation.y = -ang;
+    const gp = new THREE.Group(); gp.position.copy(g.position); gp.rotation.copy(g.rotation); pilar.add(gp);
     // pilar batu kiri-kanan
     for (const side of [-1, 1]) {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.4, 0.34), new THREE.MeshStandardMaterial({ color: '#d8cfbb', roughness: 0.8 }));
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.4, 0.34), matPilar);
       pillar.position.set(0.1, 0.7, side * 0.9);
       pillar.castShadow = true;
-      g.add(pillar);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.4, 6), new THREE.MeshStandardMaterial({ color: '#c46b3a', roughness: 0.7 }));
+      gp.add(pillar);
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.4, 6), matAtap);
       cap.position.set(0.1, 1.6, side * 0.9);
       cap.castShadow = true;
-      g.add(cap);
+      gp.add(cap);
     }
     const portal = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.07, 10, 40, Math.PI), new THREE.MeshBasicMaterial({ color: '#ff5a7a' }));
     portal.rotation.set(0, Math.PI / 2, 0);
@@ -140,6 +144,7 @@ export function buildWorld(scene, level, G) {
     group.add(g);
     gates.push({ g, arrow, glow, portal, li });
   });
+  lebur(pilar, undefined, false);
 
   // panah berjalan di setiap jalur (memberi arah aliran monster)
   // Rebah di permukaan jalan: kuning terang dengan bingkai hitam, seperti rambu, supaya jelas di semua warna jalan.
@@ -191,21 +196,23 @@ export function buildWorld(scene, level, G) {
 
   // titik bangun: piringan bercahaya yang berdenyut
   const spots = [];
+  const geoDisc = new THREE.CylinderGeometry(0.85, 0.9, 0.12, 28), geoRing = new THREE.TorusGeometry(0.82, 0.06, 8, 40), geoBeam = new THREE.CylinderGeometry(0.5, 0.85, 2.6, 24, 1, true), geoHit = new THREE.CylinderGeometry(0.9, 0.9, 0.4, 16), matHit = new THREE.MeshBasicMaterial();
   G.spots.forEach(([px, py], i) => {
     const w = toW(px, py);
     const g = new THREE.Group();
     g.position.set(w.x, 0, w.z);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.9, 0.12, 28), new THREE.MeshToonMaterial({ color: '#f4efe0' }));
+    const disc = new THREE.Mesh(geoDisc, new THREE.MeshToonMaterial({ color: '#f4efe0' }));
     disc.position.y = 0.06; disc.receiveShadow = true;
     g.add(disc);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.06, 8, 40), new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.95 }));
+    const ring = new THREE.Mesh(geoRing, new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.95 }));
     ring.rotation.x = Math.PI / 2; ring.position.y = 0.14;
     g.add(ring);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.85, 2.6, 24, 1, true),
+    const beam = new THREE.Mesh(geoBeam,
       new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide }));
     beam.position.y = 1.3;
     g.add(beam);
-    const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.4, 16), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+    const hit = new THREE.Mesh(geoHit, matHit);
+    hit.visible = false;   // hanya untuk sentuhan, tidak digambar
     hit.position.y = 0.2;
     hit.userData.spot = i;
     g.add(hit);
@@ -214,6 +221,16 @@ export function buildWorld(scene, level, G) {
   });
 
   return { group, spots, gates, chevrons, laneCurves };
+}
+
+// buang dunia lama dari memori kartu grafis
+export function buangDunia(world) {
+  world.group.parent && world.group.parent.remove(world.group);
+  world.group.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+    if (o.isInstancedMesh) o.dispose();
+  });
 }
 
 // animasi dunia: gerbang berdenyut, panah berjalan

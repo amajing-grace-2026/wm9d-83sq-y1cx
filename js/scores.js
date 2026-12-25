@@ -17,7 +17,8 @@ export function localTop(n = 10) {
 
 // entry: { name, score, level, diff, won, t }
 export async function submit(entry) {
-  const list = readLocal();
+  // satu permainan = satu baris: simpan ulang di level berikutnya menggantikan skor lamanya
+  const list = readLocal().filter(x => !entry.run || x.run !== entry.run);
   list.push(entry);
   list.sort((a, b) => b.score - a.score);
   writeLocal(list.slice(0, 50));

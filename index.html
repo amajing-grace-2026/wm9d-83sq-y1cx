@@ -115,7 +115,7 @@
 
   /* ---------- overlay (awal, kalah, menang) ---------- */
   #overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 12; background: radial-gradient(ellipse at center, rgba(0,0,0,.25), rgba(0,0,0,.6)); padding: 14px; }
-  #overlay .box { width: min(460px, 100%); padding: 26px 24px; border-radius: 20px; text-align: center; background: linear-gradient(180deg, rgba(24,44,32,.92), rgba(12,24,16,.92)); border: 1px solid rgba(255,255,255,.15); box-shadow: 0 20px 60px rgba(0,0,0,.5); animation: rise .5s cubic-bezier(.2,1.3,.4,1) both; }
+  #overlay .box { max-height: 100%; overflow-y: auto; width: min(460px, 100%); padding: 26px 24px; border-radius: 20px; text-align: center; background: linear-gradient(180deg, rgba(24,44,32,.92), rgba(12,24,16,.92)); border: 1px solid rgba(255,255,255,.15); box-shadow: 0 20px 60px rgba(0,0,0,.5); animation: rise .5s cubic-bezier(.2,1.3,.4,1) both; }
   @keyframes rise { from { transform: translateY(30px) scale(.96); opacity: 0; } }
   #ovT { margin: 0 0 6px; font-size: 34px; font-weight: 900; background: linear-gradient(180deg, #fff 0%, #ffe98a 45%, #ff9a3c 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 0 #5a2e10); }
   #ovP { margin: 0 0 14px; color: #d7eadb; font-size: 14px; }
@@ -158,7 +158,11 @@
   @media (prefers-reduced-motion: reduce) { #intro.siap #introPoster { animation-duration: .01s; } #intro.impact #introGoyang, #intro.impact #flash { animation: none; } }
 
   /* toko skin, papan skor, kotak skor */
-  .shop, .board, .scoreBox { text-align: left; }
+  .bantuan { max-height: 52vh; overflow-y: auto; font-size: 13px; line-height: 1.45; color: #d7eadb; padding-right: 4px; margin-bottom: 8px; }
+  .bantuan h3 { margin: 10px 0 4px; font-size: 15px; color: #ffe066; }
+  .bantuan ul { margin: 0; padding-left: 18px; }
+  .bantuan li { margin: 3px 0; }
+  .bantuan, .shop, .board, .scoreBox { text-align: left; }
   .shopHead { margin-bottom: 8px; font-size: 14px; }
   .confirm { gap: 12px; align-items: center; padding: 10px; margin-bottom: 10px; border-radius: 14px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,211,77,.35); }
   .cBig { flex: 0 0 170px; }
@@ -235,6 +239,10 @@
   }
   /* HP dimiringkan: cukup satu baris */
   @media (pointer: coarse) and (orientation: landscape) {
+    #overlay { padding: 6px; }
+    #overlay .box { padding: 12px 20px; width: min(600px, 100%); }
+    #ovT { font-size: 24px; }
+    .shopBody, .bantuan { max-height: none; overflow: visible; }
     #hud { flex-wrap: nowrap; }
     .hudC { order: 0; flex: 0 1 auto; gap: 16px; }
     .hudL { flex: 0 1 auto; }

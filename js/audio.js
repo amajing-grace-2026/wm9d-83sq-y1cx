@@ -1,12 +1,13 @@
 // Suara sintetis (WebAudio). Tidak memakai file audio, jadi ringan dan orisinal.
 let AC = null, master = null, muted = false;
+try { muted = localStorage.getItem('td_senyap') === '1'; } catch (e) { /* abaikan */ }
 
 function ctx() {
   if (!AC) {
     try {
       AC = new (window.AudioContext || window.webkitAudioContext)();
       master = AC.createGain();
-      master.gain.value = 0.55;
+      master.gain.value = muted ? 0 : 0.55;
       master.connect(AC.destination);
     } catch (e) { AC = null; }
   }
@@ -14,12 +15,15 @@ function ctx() {
   return AC;
 }
 
+const derau = new Map();   // derau dibuat sekali per durasi, bukan tiap tembakan
 function noiseBuf(dur) {
   const c = ctx();
+  if (derau.has(dur)) return derau.get(dur);
   const len = Math.floor(c.sampleRate * dur);
   const b = c.createBuffer(1, len, c.sampleRate);
   const d = b.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+  derau.set(dur, b);
   return b;
 }
 
@@ -191,10 +195,12 @@ export const SFX = {
 
 export function play(name) {
   if (muted) return;
+  const c = ctx();
+  if (!c || c.state !== 'running') return;   // jangan menumpuk suara sebelum layar disentuh
   const f = SFX[name];
   if (f) { try { f(); } catch (e) { /* abaikan */ } }
 }
 
-export function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.55; }
+export function setMuted(m) { muted = m; try { localStorage.setItem('td_senyap', m ? '1' : '0'); } catch (e) { /* abaikan */ } if (master) master.gain.value = m ? 0 : 0.55; }
 export function isMuted() { return muted; }
 export function unlock() { ctx(); }

@@ -37,7 +37,9 @@ export function setHud(G) {
   const btn = $('btnStart');
   btn.disabled = G.waveActive || G.waveNo >= G.totalWaves || G.phase !== 'play';
   btn.textContent = G.waveActive ? 'Gelombang berjalan…' : G.waveNo >= G.totalWaves ? 'Semua gelombang selesai' : '▶ Mulai Gelombang ' + next;
-  $('hint').style.display = G.phase === 'play' && G.towers.length === 0 && G.waveNo === 0 ? 'block' : 'none';
+  const jeda = G.phase === 'paused', awal = G.phase === 'play' && G.towers.length === 0 && G.waveNo === 0;
+  $('hint').textContent = jeda ? '❚❚ Jeda. Ketuk ▶ untuk lanjut' : 'Ketuk lingkaran di peta untuk membangun menara';
+  $('hint').style.display = jeda || awal ? 'block' : 'none';
 }
 
 export function setSoundIcon(muted) { $('btnSound').textContent = muted ? '🔇' : '🔊'; }
@@ -74,7 +76,7 @@ export function openRadial(anchor, items, title, keys = true) {
     b.addEventListener('click', (e) => {
       e.stopPropagation();
       if (isDis(it)) { if (it.onDeny) it.onDeny(); return; }
-      it.onClick && it.onClick();
+      it.onClick && it.onClick(b);
     });
     r.appendChild(b);
   });
@@ -127,14 +129,8 @@ export function closeRadial() {
   if (was && closeHook) closeHook();
 }
 export function isRadialOpen() { return radialOpen; }
-export function radialKeyHandler(key) {
-  if (!radialOpen) return false;
-  const it = radialItems()[key];
-  return it;
-}
-function radialItems() { return {}; }
 
-function showTip(html, anchorEl) {
+export function showTip(html, anchorEl) {
   const t = $('tip');
   t.innerHTML = html;
   t.classList.add('show');
@@ -205,6 +201,7 @@ export function waveInfo(no, total, jumlah, jenis, boss) {
   b.classList.remove('go'); void b.offsetWidth; b.classList.add('go');
   clearTimeout(wiT); wiT = setTimeout(() => b.classList.remove('go'), 3700);
 }
+export function hideWaveInfo() { $('waveInfo').classList.remove('go'); $('banner').classList.remove('go'); }
 
 // ---------- layar awal & akhir ----------
 export function overlay(title, text, buttons, extraEl) {
@@ -247,7 +244,6 @@ export function startMenu({ unlocked, diff, onStart, onPreviewLevel, extraButton
     } },
     ...extraButtons
   ], wrap);
-  setTimeout(() => onPreviewLevel && onPreviewLevel(parseInt(sel.value, 10)), 0);
 }
 
 export function setStartEnabled() {}
