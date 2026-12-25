@@ -204,3 +204,7 @@ export function play(name) {
 export function setMuted(m) { muted = m; try { localStorage.setItem('td_senyap', m ? '1' : '0'); } catch (e) { /* abaikan */ } if (master) master.gain.value = m ? 0 : 0.55; }
 export function isMuted() { return muted; }
 export function unlock() { ctx(); }
+// untuk musik latar (musik.js): konteks yang sama, ikut tombol suara
+export function sambungan() { return AC && master ? { ac: AC, keluar: master } : null; }
+// layar dikunci atau pindah aplikasi: semua suara berhenti, lanjut saat kembali
+document.addEventListener('visibilitychange', () => { if (AC) { if (document.hidden) AC.suspend(); else AC.resume(); } });

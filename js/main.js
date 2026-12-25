@@ -8,6 +8,7 @@ import { buildWorld, buangDunia, toW, animateWorld } from './world.js';
 import { createFx } from './fx.js';
 import * as UI from './ui.js';
 import * as AU from './audio.js';
+import * as MU from './musik.js';
 import { equipped, SKIN_CATALOG, getSkin, owned, buy, equip, coins, hasPortal } from './skins.js';
 import * as SC from './scores.js';
 
@@ -519,6 +520,7 @@ document.getElementById('btnMenu').onclick = () => {
     { label: 'Lanjutkan', primary: true, fn: () => { UI.hideOverlay(); if (phase === 'paused') togglePause(); } },
     { label: 'Ulangi level', fn: ulangiLevel },
     ...(getComputedStyle(document.getElementById('camPanel')).display === 'none' ? [{ label: 'Kembalikan kamera', fn: () => { resetCam(); UI.hideOverlay(); if (phase === 'paused') togglePause(); } }] : []),
+    tombolMusik(),
     { label: 'Menu awal', fn: () => showStartMenu() }
   ]);
 };
@@ -965,7 +967,8 @@ function showStartMenu() {
     extraButtons: [
       { label: '🛍️ Toko skin', fn: openShop },
       { label: '🏆 Papan skor', fn: openBoard },
-      { label: '❔ Cara main', fn: openHelp }
+      { label: '❔ Cara main', fn: openHelp },
+      tombolMusik()
     ]
   });
   onPreview(p.unlocked);
@@ -1173,6 +1176,18 @@ function runIntro(onDone) {
 /* =============================== loop utama =============================== */
 let last = performance.now();
 let frameKe = 0;
+// musik mengikuti keadaan: tenang saat membangun, perang saat gelombang, boss selama boss masih hidup
+function aturSuasana() {
+  if (!introDone || phase === 'celebrate' || phase === 'over') return MU.suasana(null);
+  const main = phase === 'play' || phase === 'paused';
+  const nama = !main || !G.waveActive ? 'tenang' : G.enemies.some(e => e.kind === 'boss' && !e.dead) ? 'boss' : 'perang';
+  MU.suasana(nama, phase === 'paused');
+}
+// browser baru mengizinkan suara setelah sentuhan pertama
+for (const n of ['pointerup', 'keydown']) document.addEventListener(n, () => AU.unlock(), { capture: true });
+const labelMusik = () => '🎵 Musik: ' + (MU.musikNyala() ? 'nyala' : 'mati');
+function tombolMusik() { return { label: labelMusik(), fn: (e) => { MU.aturMusik(!MU.musikNyala()); e.currentTarget.textContent = labelMusik(); AU.play('click'); } }; }
+
 renderer.shadowMap.autoUpdate = false;
 /* Penjaga kelancaran: kalau permainan tersendat (di bawah sekitar 40 fps) selama beberapa detik,
    ketajaman gambar diturunkan bertahap. HP kencang tetap tajam. */
@@ -1205,6 +1220,7 @@ function loop(now) {
   renderer.shadowMap.needsUpdate = (++frameKe & 1) === 0;
   renderer.render(scene, camera);
   jagaLancar(now);
+  if ((frameKe & 7) === 0) aturSuasana();
   if (phase === 'play' || phase === 'paused') {
     if (now - (loop.uiT || 0) > 180) { loop.uiT = now; UI.setHud(G); }
   }
@@ -1399,6 +1415,8 @@ runIntro(() => {
 // generate thumbnails setelah frame pertama agar intro tidak tersendat
 setTimeout(() => { try { makeThumbs(); } catch (e) { console.warn('thumb gagal', e); } }, 120);
 requestAnimationFrame(loop);
+// lagu dirender di latar, satu per satu, setelah permainan siap
+setTimeout(async () => { for (const n of ['tenang', 'perang', 'boss']) { try { await MU.siapkan(n); } catch (e) { return; } } }, 2500);
 
 // hook untuk uji
 window.TD = {
@@ -1406,6 +1424,7 @@ window.TD = {
   camYaw: () => camYaw, setCam: (r) => { camYawT = r; }, openShop, openBoard,
   muzzleOf: (id) => { const r = towerRoots.get(id); if (!r || !r.muzzle) return null; const v = new THREE.Vector3(); r.muzzle.getWorldPosition(v); return v.toArray().map(n => +n.toFixed(2)); },
   camH: () => camH, setH: (v) => { camHT = v; }, setPan: (x, z) => { camTxT = x; camTzT = z; }, camPos: () => camera.position.toArray(),
+  musik: MU,
   memori: () => ({ ...renderer.info.memory, mutu: renderer.getPixelRatio() }), openHelp,
   dipilih: () => UI.isRadialOpen() ? radialSpot : null, spotNear,
   bars: () => scene.children.filter(c => c.userData && c.userData.isBar).length,
