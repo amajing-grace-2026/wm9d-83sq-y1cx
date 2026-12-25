@@ -1,35 +1,64 @@
 // Dunia 3D: lantai, banyak jalur, gerbang masuk monster, dekorasi, dan titik bangun.
 import { THREE, lebur } from './models.js';
+import { HIASAN, tebar } from './hias.js';
+import { acak } from './peta.js';
 
 // piksel logika (960x640) -> dunia 3D
 export const toW = (px, py) => ({ x: (px - 480) / 40, z: (py - 320) / 40 });
 
 const GROUNDS = {
-  grass: { base: '#5fae55', alt: '#4f9c48', dot: '#8fd36a', fog: '#b9e6c5', sky: '#bfe8ff' },
-  forest: { base: '#3f7d43', alt: '#34703a', dot: '#6fb35a', fog: '#8fc09a', sky: '#9fd3e6' },
-  sand: { base: '#e2c27a', alt: '#d6b26a', dot: '#f4dca0', fog: '#f2dfb5', sky: '#ffe2b0' },
-  rock: { base: '#7c8290', alt: '#6c7280', dot: '#b0b6c4', fog: '#b9bfcb', sky: '#c7d4e6' },
-  snow: { base: '#e7f1f7', alt: '#d6e6f0', dot: '#ffffff', fog: '#eef6fb', sky: '#dff0ff' }
+  grass: { base: '#5fae55', alt: '#4f9c48', dot: '#8fd36a' },
+  forest: { base: '#3a7440', alt: '#2f6337', dot: '#6fb35a' },
+  sand: { base: '#eac67c', alt: '#dcb265', dot: '#fbe6b0', pola: 'gumuk' },
+  kota: { base: '#93a08c', alt: '#87947f', dot: '#a9b5a0', pola: 'ubin' },
+  rock: { base: '#7f8a78', alt: '#6d7869', dot: '#aab49c' },
+  pantai: { base: '#f3dca2', alt: '#e8cb8a', dot: '#fff3cf', pola: 'laut' },
+  industri: { base: '#5d636f', alt: '#535965', dot: '#737a88', pola: 'pelat' },
+  snow: { base: '#e7f1f7', alt: '#d3e4ef', dot: '#ffffff' },
+  lava: { base: '#3b2a2b', alt: '#2f2122', dot: '#5a3d3a', pola: 'lahar' },
+  kastil: { base: '#4b4460', alt: '#403a54', dot: '#655d80', pola: 'batu' }
 };
 
 function groundTexture(kind) {
-  const g = GROUNDS[kind] || GROUNDS.grass;
+  const g = GROUNDS[kind] || GROUNDS.grass, W = 1024, H = 717;
   const c = document.createElement('canvas');
-  c.width = 1024; c.height = 700;
+  c.width = W; c.height = H;
   const x = c.getContext('2d');
-  x.fillStyle = g.base; x.fillRect(0, 0, c.width, c.height);
-  let seed = 9;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  x.fillStyle = g.base; x.fillRect(0, 0, W, H);
+  const rnd = acak(9);
   for (let i = 0; i < 90; i++) {
     x.fillStyle = g.alt;
     x.globalAlpha = 0.35 + rnd() * 0.25;
-    x.beginPath(); x.ellipse(rnd() * 1024, rnd() * 700, 40 + rnd() * 120, 20 + rnd() * 60, rnd() * 3, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.ellipse(rnd() * W, rnd() * H, 40 + rnd() * 120, 20 + rnd() * 60, rnd() * 3, 0, Math.PI * 2); x.fill();
   }
-  x.globalAlpha = 1;
+  const garis = (col, a, w, f) => { x.strokeStyle = col; x.globalAlpha = a; x.lineWidth = w; x.beginPath(); f(); x.stroke(); };
+  if (g.pola === 'ubin' || g.pola === 'pelat') {
+    const u = g.pola === 'ubin' ? 26 : 52;
+    garis(g.pola === 'ubin' ? '#6f7b6a' : '#3d424c', 0.5, g.pola === 'ubin' ? 1.2 : 2.5, () => { for (let i = 0; i < W; i += u) { x.moveTo(i, 0); x.lineTo(i, H); } for (let i = 0; i < H; i += u) { x.moveTo(0, i); x.lineTo(W, i); } });
+    if (g.pola === 'pelat') { x.fillStyle = '#8b92a0'; x.globalAlpha = 0.7; for (let i = 6; i < W; i += u) for (let j = 6; j < H; j += u) { x.fillRect(i, j, 3, 3); x.fillRect(i + u - 14, j, 3, 3); } }
+  } else if (g.pola === 'batu') {
+    garis('#2f2a40', 0.55, 2, () => { for (let j = 0, b = 0; j < H; j += 24, b++) { x.moveTo(0, j); x.lineTo(W, j); for (let i = b % 2 * 20; i < W; i += 40) { x.moveTo(i, j); x.lineTo(i, j + 24); } } });
+  } else if (g.pola === 'gumuk') {
+    for (let j = 10; j < H; j += 26) garis('#cfa050', 0.35, 2.5, () => { for (let i = 0; i <= W; i += 16) { const y = j + Math.sin(i * 0.018 + j) * 9; i ? x.lineTo(i, y) : x.moveTo(i, y); } });
+  } else if (g.pola === 'lahar') {
+    for (let k = 0; k < 26; k++) {
+      const t = []; let px = rnd() * W, py = rnd() * H, a = rnd() * 6.3; for (let i = 0; i < 12; i++) { t.push([px, py]); a += (rnd() - 0.5) * 1.3; px += Math.cos(a) * 22; py += Math.sin(a) * 22; }
+      for (const [col, w, al] of [['#8a1f08', 9, 0.5], ['#ff5a14', 4, 0.9], ['#ffd04a', 1.4, 1]]) garis(col, al, w, () => t.forEach((p, i) => i ? x.lineTo(...p) : x.moveTo(...p)));
+    }
+  } else if (g.pola === 'laut') {
+    // laut di sisi atas dan bawah peta, dengan buih
+    for (const [y0, arah] of [[92, -1], [H - 88, 1]]) for (const [geser, col] of [[0, '#ffffff'], [9, '#8fe9ee'], [26, '#3fc4d8'], [54, '#1f9fc4']]) {
+      x.globalAlpha = 1; x.fillStyle = col; x.beginPath(); x.moveTo(0, arah < 0 ? 0 : H);
+      for (let i = 0; i <= W; i += 12) x.lineTo(i, y0 + arah * geser + Math.sin(i * 0.021 + geser * 0.05) * 9 + Math.sin(i * 0.053) * 4);
+      x.lineTo(W, arah < 0 ? 0 : H); x.fill();
+    }
+  }
   for (let i = 0; i < 2600; i++) {
+    const px = rnd() * W, py = rnd() * H;
+    if (g.pola === 'laut' && (py < 95 || py > H - 92)) continue;
     x.fillStyle = g.dot;
     x.globalAlpha = 0.25 + rnd() * 0.35;
-    x.fillRect(rnd() * 1024, rnd() * 700, 2 + rnd() * 2, 2 + rnd() * 2);
+    x.fillRect(px, py, 2 + rnd() * 2, 2 + rnd() * 2);
   }
   x.globalAlpha = 1;
   const t = new THREE.CanvasTexture(c);
@@ -163,36 +192,32 @@ export function buildWorld(scene, level, G) {
     chevrons.push({ mesh, tampil, pts, total, count, li });
   });
 
-  // dekorasi: pohon, batu, bunga (menghindari jalur dan titik bangun)
-  const trees = [], rocks = [], flowers = [], bushes = [];
-  const onPath = (x, y) => G.distToPath(x, y) > 42 && G.spots.every(([sx, sy]) => Math.hypot(x - sx, y - sy) > 40);
-  // pohon tidak tumbuh tepat di depan titik bangun, supaya tower dan skin-nya terlihat
-  const menutupi = (x, y) => G.spots.some(([sx, sy]) => (Math.abs(x - sx) < 52 && y > sy - 10 && y < sy + 85) || (Math.abs(y - sy) < 50 && x > sx - 10 && x < sx + 75));
-  let seed = levelSeed(level);
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 1000; i++) {
-    const px = rnd() * 960, py = rnd() * 640;
-    if (!onPath(px, py)) continue;
-    const w = toW(px, py);
-    const r = rnd();
-    const s = 0.5 + rnd() * 0.4;
-    if (level.ground === 'snow' || level.ground === 'sand' || level.ground === 'rock') {
-      if (r < 0.5) rocks.push({ x: w.x, z: w.z, s: s * 0.8 });
-      else if (r < 0.85) flowers.push({ x: w.x, z: w.z });
-      else if (!menutupi(px, py)) trees.push({ x: w.x, z: w.z, s: s * 0.8 });
-    } else {
-      if (r < 0.25) { if (!menutupi(px, py)) trees.push({ x: w.x, z: w.z, s }); }
-      else if (r < 0.42) bushes.push({ x: w.x, z: w.z, s });
-      else if (r < 0.6) rocks.push({ x: w.x, z: w.z, s: s * 0.7 });
-      else flowers.push({ x: w.x, z: w.z });
+  // pangkalan yang dijaga, di setiap ujung jalur
+  const ujung = new Map();
+  for (const P of G.paths) { const a = P.pts[P.pts.length - 2], b = P.pts[P.pts.length - 1]; ujung.set(b.join(), { a, b }); }
+  tebar(group, 'markas', [...ujung.values()].map(({ a, b }) => { const p = toW(b[0], b[1]), d = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / d, dz = (b[1] - a[1]) / d; return { x: p.x + dx * 0.75, z: p.z + dz * 0.75, s: 1, yaw: Math.atan2(-dx, -dz) }; }), level.ground);
+
+  // dekorasi khas dunia: di dalam peta dan di sekelilingnya
+  const H = HIASAN[level.ground] || HIASAN.grass, isi = {}, rnd = acak(G.levelIdx * 53 + 17), besarAda = [];
+  const bebas = (x, y, j) => G.distToPath(x, y) > j && G.spots.every(([sx, sy]) => Math.hypot(x - sx, y - sy) > j - 2) && [...ujung.values()].every(u => Math.hypot(x - u.b[0], y - u.b[1]) > 75);
+  // benda tinggi tidak berdiri tepat di depan titik bangun, supaya menara dan skin-nya terlihat
+  const menutupi = (x, y) => G.spots.some(([sx, sy]) => (Math.abs(x - sx) < 56 && y > sy - 10 && y < sy + 95) || (Math.abs(y - sy) < 54 && x > sx - 10 && x < sx + 85));
+  const taruh = (daftar, n, j, s0, s1, tinggi) => {
+    for (let i = 0, coba = 0; i < n && coba < n * 14; coba++) {
+      const px = -200 + rnd() * 1360, py = -130 + rnd() * 890, luar = px < 0 || px > 960 || py < 0 || py > 640;
+      if (!bebas(px, py, j)) continue;
+      if (level.ground === 'pantai' && (py < -18 || py > 655)) continue;   // laut
+      if (tinggi && (py > 610 || px > 930 || menutupi(px, py) || besarAda.some(b => Math.hypot(b[0] - px, b[1] - py) < 62))) continue;
+      if (tinggi) besarAda.push([px, py]);
+      const w = toW(px, py), nama = daftar[Math.floor(rnd() * daftar.length)];
+      (isi[nama] = isi[nama] || []).push({ x: w.x, z: w.z, s: (s0 + rnd() * (s1 - s0)) * (luar && tinggi ? 1.35 : 1), yaw: nama === 'mobil' ? Math.floor(rnd() * 4) * Math.PI / 2 : rnd() * 6.28 });
+      i++;
     }
-  }
-  const pal = ['#ff7aa2', '#ffd34d', '#ffffff', '#b98cff', '#ff9a3c', '#7fd8ff'];
-  addInstanced(group, new THREE.CylinderGeometry(0.1, 0.14, 0.7, 6), new THREE.MeshToonMaterial({ color: '#7a4f2b' }), trees.map(t => ({ ...t, y: 0.35 * t.s, sc: t.s })), null, true);
-  addInstanced(group, new THREE.ConeGeometry(0.6, 1.5, 8), new THREE.MeshToonMaterial({ color: '#ffffff' }), trees.map(t => ({ ...t, y: 1.2 * t.s, sc: t.s })), '#2f9a4a', true, true);
-  addInstanced(group, new THREE.SphereGeometry(0.4, 8, 6), new THREE.MeshToonMaterial({ color: '#ffffff' }), bushes.map(t => ({ ...t, y: 0.3 * t.s, sc: t.s })), '#3fae5a', true, true);
-  addInstanced(group, new THREE.DodecahedronGeometry(0.3, 0), new THREE.MeshToonMaterial({ color: '#ffffff' }), rocks.map(t => ({ ...t, y: 0.15 * t.s, sc: t.s })), '#9aa0a8', true, true, true);
-  addInstanced(group, new THREE.SphereGeometry(0.1, 6, 5), new THREE.MeshToonMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.2 }), flowers.map(t => ({ ...t, y: 0.1, sc: 1 })), pal, false, true);
+  };
+  taruh(H.besar, 46, 62, 0.75, 1.05, true);
+  taruh(H.sedang, 60, 50, 0.7, 1.0, false);
+  taruh(H.kecil, 190, 40, 0.8, 1.3, false);
+  for (const nama in isi) tebar(group, nama, isi[nama], level.ground);
 
   // titik bangun: piringan bercahaya yang berdenyut
   const spots = [];
@@ -227,6 +252,7 @@ export function buildWorld(scene, level, G) {
 export function buangDunia(world) {
   world.group.parent && world.group.parent.remove(world.group);
   world.group.traverse(o => {
+    if (o.userData.bersama) { o.dispose(); return; }
     if (o.geometry) o.geometry.dispose();
     if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
     if (o.isInstancedMesh) o.dispose();
@@ -308,29 +334,3 @@ function ruasSendiri(pts, total, lain) {
   return out;
 }
 
-function levelSeed(level) { return (level.name.length * 7919 + level.paths.length * 31) % 2147483647 || 17; }
-
-function addInstanced(parent, geo, mat, items, colorHex, shadowsOn, jitterColor = false, rot = false) {
-  if (!items.length) return;
-  const im = new THREE.InstancedMesh(geo, mat, items.length);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
-  const pal = Array.isArray(colorHex) ? colorHex : null;
-  items.forEach((it, i) => {
-    const s = it.sc !== undefined ? it.sc : 1;
-    const yaw = (i * 2.399) % (Math.PI * 2);
-    q.setFromEuler(new THREE.Euler(rot ? i * 0.7 : 0, yaw, 0));
-    m4.compose(new THREE.Vector3(it.x, it.y, it.z), q, new THREE.Vector3(s, s * (0.9 + (i % 3) * 0.1), s));
-    im.setMatrixAt(i, m4);
-    if (pal) c.set(pal[i % pal.length]);
-    else if (colorHex) c.set(colorHex);
-    else c.set('#ffffff');
-    if (jitterColor && !pal) c.offsetHSL(0, 0, ((i * 37) % 10) / 100 - 0.05);
-    im.setColorAt(i, c);
-  });
-  im.instanceMatrix.needsUpdate = true;
-  if (im.instanceColor) im.instanceColor.needsUpdate = true;
-  im.castShadow = shadowsOn;
-  im.receiveShadow = true;
-  parent.add(im);
-  return im;
-}

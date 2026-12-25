@@ -117,11 +117,37 @@
   #overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 12; background: radial-gradient(ellipse at center, rgba(0,0,0,.25), rgba(0,0,0,.6)); padding: 14px; }
   #overlay .box { max-height: 100%; overflow-y: auto; width: min(460px, 100%); padding: 26px 24px; border-radius: 20px; text-align: center; background: linear-gradient(180deg, rgba(24,44,32,.92), rgba(12,24,16,.92)); border: 1px solid rgba(255,255,255,.15); box-shadow: 0 20px 60px rgba(0,0,0,.5); animation: rise .5s cubic-bezier(.2,1.3,.4,1) both; }
   @keyframes rise { from { transform: translateY(30px) scale(.96); opacity: 0; } }
-  #ovT { margin: 0 0 6px; font-size: 34px; font-weight: 900; background: linear-gradient(180deg, #fff 0%, #ffe98a 45%, #ff9a3c 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 0 #5a2e10); }
+  #ovT { margin: 0 0 6px; font-size: min(34px, 7.4vw); font-weight: 900; background: linear-gradient(180deg, #fff 0%, #ffe98a 45%, #ff9a3c 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 0 #5a2e10); }
   #ovP { margin: 0 0 14px; color: #d7eadb; font-size: 14px; }
   #ovB button { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); color: #fff; border-radius: 12px; padding: 10px 16px; font-weight: 800; cursor: pointer; margin: 4px; font-size: 14px; }
   #ovB button.pri { background: linear-gradient(180deg, #ffe066, #ffb020); color: #2a1a00; border: none; box-shadow: 0 5px 0 #a16a00; padding: 12px 22px; font-size: 16px; }
+  #ovB button:disabled { opacity: .45; cursor: default; }
   #ovB button:active { transform: translateY(2px); }
+  .dunia { display: flex; align-items: center; gap: 8px; }
+  .dunia .dn { flex: 1; min-width: 0; }
+  .dunia .dn b { display: block; font-size: 21px; color: var(--dc); text-shadow: 0 2px 0 rgba(0,0,0,.5); }
+  .dunia .dn small { color: #cfe6d6; font-size: 12px; }
+  .dunia .pn { width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.12); color: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
+  .dunia .pn:disabled { opacity: .25; }
+  .dt { display: flex; justify-content: center; gap: 6px; margin: 7px 0 9px; }
+  .dt i { width: 7px; height: 7px; border-radius: 9px; background: rgba(255,255,255,.65); }
+  .dt i.kunci { background: rgba(255,255,255,.22); } .dt i.ini { width: 20px; background: var(--dc); }
+  .petak { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: 7px; }
+  .pt { min-height: 50px; padding: 4px 2px; border-radius: 12px; border: 2px solid rgba(255,255,255,.16); background: rgba(255,255,255,.1); color: #fff; cursor: pointer; font-family: inherit; }
+  .pt b { display: block; font-size: 17px; line-height: 1.15; } .pt span { font-size: 11px; color: #ffd84a; letter-spacing: 1px; } .pt em { font-style: normal; color: rgba(255,255,255,.22); }
+  .pt.raja { border-color: rgba(255,120,160,.6); } .pt.raja b::after { content: ' 👑'; font-size: 12px; }
+  .pt.ini { border-color: var(--dc); background: rgba(255,255,255,.24); box-shadow: 0 0 12px -2px var(--dc); }
+  .pt.kunci { opacity: .45; cursor: default; } .pt.kunci b { font-size: 14px; }
+  .menuform .sub { min-height: 15px; margin-bottom: 8px; color: #cfe6d6; font-size: 12px; }
+  #ovB button.tanpa { background: linear-gradient(180deg, #c58bff, #7b3fe0); border: none; box-shadow: 0 5px 0 #43198c; padding: 12px 18px; font-size: 16px; }
+  .bintang { font-size: 54px; line-height: 1; } .bintang i { font-style: normal; color: rgba(255,255,255,.16); display: inline-block; } .bintang i.ada { color: #ffd84a; text-shadow: 0 4px 0 #8a5a00, 0 0 22px rgba(255,200,40,.7); animation: rise .5s cubic-bezier(.2,1.6,.4,1) both; }
+  .baru { margin: 10px 0 2px; font-size: 17px; font-weight: 900; color: #7fffd4; }
+  .boardList li i { font-style: normal; width: 26px; text-align: center; } .boardList li.aku { background: rgba(255,224,102,.16); border-radius: 8px; }
+  .statG { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 12px; }
+  .statG div { background: rgba(255,255,255,.09); border-radius: 12px; padding: 9px 11px; font-size: 12px; color: #cfe6d6; }
+  .statG b { display: block; font-size: 21px; color: #ffe066; }
+  .statB { display: grid; grid-template-columns: 104px 1fr 52px; gap: 8px; align-items: center; font-size: 13px; margin: 5px 0; }
+  .statB i { height: 10px; border-radius: 6px; background: var(--c); display: block; min-width: 2px; } .statB span:last-child { text-align: right; font-weight: 800; }
   .menuform select { background: rgba(0,0,0,.35); color: #fff; border: 1px solid rgba(255,255,255,.25); border-radius: 10px; padding: 8px 10px; font-size: 14px; width: 100%; margin-bottom: 10px; }
   .menuform .opt { display: flex; gap: 8px; justify-content: center; margin-bottom: 12px; }
   .menuform label { background: rgba(255,255,255,.1); padding: 8px 12px; border-radius: 10px; cursor: pointer; font-weight: 700; }
@@ -199,8 +225,8 @@
   .card img { width: 100%; max-width: 120px; height: auto; aspect-ratio: 1; object-fit: contain; }
   .card .cn { font-size: 12px; font-weight: 800; }
   .card .cp { font-size: 11px; color: #ffe066; }
-  .board .boardList { padding-left: 22px; margin: 0; }
-  .boardList li { margin: 4px 0; display: flex; gap: 8px; align-items: baseline; }
+  .boardList { list-style: none; padding: 0; margin: 0; }
+  .boardList li { margin: 4px 0; padding: 5px 6px; display: flex; gap: 8px; align-items: baseline; }
   .boardList li span { margin-left: auto; color: #ffe066; font-weight: 900; }
   .boardList li small { color: #b9d6c0; }
   .scoreBox { margin-top: 12px; text-align: center; }
@@ -242,6 +268,10 @@
     #overlay { padding: 6px; }
     #overlay .box { padding: 12px 20px; width: min(600px, 100%); }
     #ovT { font-size: 24px; }
+    .petak { grid-template-columns: repeat(10, 1fr); gap: 5px; margin-bottom: 4px; }
+    .pt { min-height: 46px; } .pt.raja b::after { content: ""; }
+    .dt { margin: 4px 0 6px; } .dunia .dn b { font-size: 18px; } .dunia .pn { height: 38px; }
+    .menuform .sub { margin-bottom: 4px; }
     .shopBody, .bantuan { max-height: none; overflow: visible; }
     #hud { flex-wrap: nowrap; }
     .hudC { order: 0; flex: 0 1 auto; gap: 16px; }
@@ -277,13 +307,14 @@
 
 <div id="hud">
   <div class="hudL glass">
-    <div class="stat"><span class="k">Level</span><b id="hLevel">1</b><span class="sub">/<span id="hMax">10</span> · <span id="hName"></span></span></div>
+    <div class="stat"><span class="k">Level</span><b id="hLevel">1</b><span class="sub"><span id="hName"></span></span></div>
     <div class="sub" id="hDiff"></div>
   </div>
   <div class="hudC glass">
     <div class="stat"><span class="k">Gold</span><b id="hGold">0</b></div>
     <div class="stat"><span class="k">Nyawa</span><b id="hLives">0</b></div>
     <div class="stat"><span class="k">Gelombang</span><b id="hWave">0</b><span class="sub">/<span id="hWaves">0</span></span></div>
+    <div class="stat" id="hSkorK" style="display:none"><span class="k">Skor</span><b id="hSkor">0</b></div>
   </div>
   <div class="hudR glass">
     <button class="btnIcon" id="btnPause" title="Pause (Spasi)">❚❚</button>

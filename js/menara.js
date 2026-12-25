@@ -568,7 +568,7 @@ function pelontar(root, lvl, sk) {
   const body = gerak(root), T = 0.5;
   const f = TOKOH[{ klasik: 'mekanik', anime: 'petualang' }[sk] || sk](body, T, lvl, sk === 'badut' ? 2 : undefined);
   const g = gerak(body, [0.16, 1.05, 0.24]); g.scale.setScalar(1 + lvl * 0.05);
-  const n = [2, 3, 5, 5][lvl]; let ujung = 0.8, kc = '#ffd27a';
+  const n = [2, 3, 5, 5, 5][lvl]; let ujung = 0.8, kc = '#ffd27a';
   if (sk === 'bajak') {               // blunderbuss bermulut lebar
     P(g, B.balok(0.1, 0.12, 0.5, 0.04), 'kain', '#7a431f', [0, -0.02, 0.0]); P(g, B.balok(0.08, 0.18, 0.2, 0.03), 'kain', '#8d5226', [0, -0.08, -0.26], [0.35, 0, 0]);
     P(g, B.putar([[0.06, 0], [0.055, 0.3], [0.075, 0.46], [0.17, 0.62], [0.18, 0.64], [0.13, 0.62], [0.05, 0.45]], 26), 'logam', EMAS, [0, 0.05, 0.14], [HP, 0, 0]);
@@ -875,8 +875,10 @@ export function buildTower(type, lvl, skinId = 'klasik') {
   alas(root, skin.alas, T.accent);
   // tanda tingkat: cincin luar dan bintang di tepi alas
   if (lvl > 0) {
-    const w = ['', '#dfe8f5', '#ffcf3a', '#5ff0ff'][lvl];
-    P(root, B.cincin(1.09, 0.04, PI * 2, 8, 48), lvl === 3 ? 'nyala' : 'logam', w, [0, 0.1, 0], [HP, 0, 0]);
+    const w = ['', '#dfe8f5', '#ffcf3a', '#5ff0ff', '#ff7af0'][lvl];
+    P(root, B.cincin(1.09, 0.04, PI * 2, 8, 48), lvl >= 3 ? 'nyala' : 'logam', w, [0, 0.1, 0], [HP, 0, 0]);
+    // level 5: cincin ganda dan kristal bercahaya di sekeliling alas
+    if (lvl === 4) { P(root, B.cincin(1.2, 0.025, PI * 2, 8, 48), 'nyala', '#ffe27a', [0, 0.06, 0], [HP, 0, 0]); for (let i = 0; i < 6; i++) { const a = -HP + (i - 2.5) * 0.52; P(root, B.permata(0.15), 'nyala', i % 2 ? '#ffe27a' : w, [Math.cos(a) * 1.06, 0.36, Math.sin(a) * 1.06], [0, a, 0], [0.7, 1.7, 0.7]); } }
     for (let i = 0; i < lvl; i++) { const a = HP + (i - (lvl - 1) / 2) * 0.36; P(root, B.lempeng(bintang5(0.12), 0.05), 'nyala', w, [Math.cos(a) * 1.04, 0.2, Math.sin(a) * 1.04], [-0.35, HP - a, 0]); }
   }
   const rig = RAKIT[T.char](root, lvl, skin.id);

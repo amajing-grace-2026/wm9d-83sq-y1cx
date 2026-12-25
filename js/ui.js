@@ -1,5 +1,5 @@
 // Antarmuka DOM: HUD, menu melingkar di titik bangun, tooltip, popup angka, banner, layar awal.
-import { TOWERS, ELEM, LEVELS, DIFF } from './data.js';
+import { TOWERS, ELEM, LEVELS, TEMA, DIFF, TANPA, labelLevel } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
@@ -18,14 +18,15 @@ export function setHud(G) {
   $('bottom').style.display = inMenu ? 'none' : 'flex';
   document.body.classList.toggle('bermain', !inMenu);
   const lv = G.level;
-  $('hLevel').textContent = lv ? (G.levelIdx + 1) : '-';
+  $('hLevel').textContent = lv ? labelLevel(G.levelIdx) : '-';
   $('hName').textContent = lv ? lv.name : '';
-  $('hMax').textContent = LEVELS.length;
   $('hGold').textContent = Math.floor(G.gold);
   $('hLives').textContent = Math.max(0, G.lives);
   $('hWave').textContent = G.waveNo;
-  $('hWaves').textContent = G.totalWaves || 0;
-  $('hDiff').textContent = G.diffKey ? DIFF[G.diffKey].name : '';
+  $('hWaves').textContent = G.tanpa ? '∞' : G.totalWaves || 0;
+  $('hSkorK').style.display = G.tanpa ? '' : 'none';
+  if (G.tanpa) $('hSkor').textContent = Math.round(G.campScore || 0).toLocaleString('id-ID');
+  $('hDiff').textContent = G.diffKey && !G.tanpa ? DIFF[G.diffKey].name : '';
   $('btnPause').textContent = G.phase === 'paused' ? '▶' : '❚❚';
   $('btnSpeed').textContent = 'x' + G.speed;
   const next = G.waveNo + 1;
@@ -194,10 +195,10 @@ export function banner(text, color = '#ffe066') {
 let wiT = 0;
 export function waveInfo(no, total, jumlah, jenis, boss) {
   const b = $('waveInfo');
-  b.innerHTML = '<div class="wj">GELOMBANG ' + no + '<small>/' + total + '</small></div>'
+  b.innerHTML = '<div class="wj">GELOMBANG ' + no + (total === Infinity ? '' : '<small>/' + total + '</small>') + '</div>'
     + '<div class="wt">' + jumlah + ' monster datang!</div>'
     + '<div class="wk">' + jenis.map((j, i) => '<span style="--c:' + j.col + ';animation-delay:' + (0.35 + i * 0.13) + 's"><b>' + j.n + '</b> ' + j.nama + '<i>' + j.sifat + '</i></span>').join('') + '</div>'
-    + (boss ? '<div class="wb">⚠ BOSS DATANG!</div>' : '');
+    + (boss ? '<div class="wb">⚠ ' + String(boss).toUpperCase() + ' DATANG!</div>' : '');
   b.classList.remove('go'); void b.offsetWidth; b.classList.add('go');
   clearTimeout(wiT); wiT = setTimeout(() => b.classList.remove('go'), 3700);
 }
@@ -206,14 +207,14 @@ export function hideWaveInfo() { $('waveInfo').classList.remove('go'); $('banner
 // ---------- layar awal & akhir ----------
 export function overlay(title, text, buttons, extraEl) {
   $('ovT').textContent = title;
-  $('ovP').textContent = text;
+  $('ovP').textContent = text; $('ovP').style.display = text ? '' : 'none';
   const x = $('ovX');
   x.innerHTML = '';
   if (extraEl) x.appendChild(extraEl);
   const box = $('ovB');
   box.innerHTML = '';
   for (const b of buttons) {
-    const e = el('button', b.primary ? 'pri' : '', b.label);
+    const e = el('button', b.primary ? 'pri' : b.kelas || '', b.label);
     e.onclick = b.fn;
     box.appendChild(e);
   }
@@ -221,29 +222,56 @@ export function overlay(title, text, buttons, extraEl) {
 }
 export function hideOverlay() { $('overlay').style.display = 'none'; }
 
-export function startMenu({ unlocked, diff, onStart, onPreviewLevel, extraButtons = [] }) {
+// pilih dunia (panah kiri-kanan) lalu petanya; kunci() dan bintang() datang dari progres pemain
+export function startMenu({ awal, diff, terbuka, bintang, onStart, onTanpa, onPreviewLevel, extraButtons = [] }) {
   const wrap = el('div', 'menuform');
-  const sel = el('select');
-  for (let i = 0; i <= unlocked && i < LEVELS.length; i++) {
-    const o = el('option'); o.value = i; o.textContent = 'Level ' + (i + 1) + ' · ' + LEVELS[i].name;
-    sel.appendChild(o);
-  }
-  sel.value = Math.min(unlocked, LEVELS.length - 1);
-  sel.onchange = () => onPreviewLevel && onPreviewLevel(parseInt(sel.value, 10));
-  wrap.appendChild(sel);
+  let pilih = awal, t = Math.floor(awal / 10);
+  const dunia = el('div', 'dunia'), kiri = el('button', 'pn', '‹'), kanan = el('button', 'pn', '›'), nama = el('div', 'dn'), titik = el('div', 'dt'), petak = el('div', 'petak');
+  kiri.setAttribute('aria-label', 'Dunia sebelumnya'); kanan.setAttribute('aria-label', 'Dunia berikutnya');
+  dunia.append(kiri, nama, kanan);
+  const gambar = () => {
+    const T = TEMA[t], buka = terbuka(t * 10);
+    wrap.style.setProperty('--dc', T.col);
+    let b = 0; for (let n = 0; n < 10; n++) b += bintang(t * 10 + n);
+    nama.innerHTML = '<b>' + T.ikon + ' ' + T.nama + '</b><small>Dunia ' + (t + 1) + '/10 · ' + T.tingkat + ' · ★ ' + b + '/30</small>';
+    titik.innerHTML = TEMA.map((_, i) => '<i class="' + (i === t ? 'ini' : '') + (terbuka(i * 10) ? '' : ' kunci') + '"></i>').join('');
+    petak.innerHTML = '';
+    for (let n = 0; n < 10; n++) {
+      const i = t * 10 + n, ok = terbuka(i), s = bintang(i);
+      const e = el('button', 'pt' + (ok ? '' : ' kunci') + (i === pilih ? ' ini' : '') + (n === 9 ? ' raja' : ''), ok ? '<b>' + (n + 1) + '</b><span>' + '★'.repeat(s) + '<em>' + '★'.repeat(3 - s) + '</em></span>' : '<b>🔒</b><span>' + (n + 1) + '</span>');
+      e.setAttribute('aria-label', 'Peta ' + labelLevel(i) + (ok ? '' : ' terkunci'));
+      e.disabled = !ok;
+      e.onclick = () => { pilih = i; gambar(); if (onPreviewLevel) onPreviewLevel(i); };
+      petak.appendChild(e);
+    }
+    ket.textContent = buka ? (n9(t) ? '' : 'Peta 10 dijaga raja. Dunia berikutnya terbuka setelah peta 5.') : 'Selesaikan peta 5 di ' + TEMA[t - 1].nama + ' untuk membuka dunia ini.';
+    kiri.disabled = t === 0; kanan.disabled = t === 9;
+    const mulai = document.querySelector('#ovB .pri');
+    if (mulai && wrap.isConnected) { mulai.disabled = !buka; mulai.textContent = buka ? 'Main ' + labelLevel(pilih) : 'Masih terkunci'; }
+  };
+  const n9 = (x) => x === 9;
+  const ket = el('div', 'sub');
+  const geser = (d) => { t = Math.max(0, Math.min(9, t + d));
+    // pilih peta terbuka paling jauh di dunia ini
+    if (terbuka(t * 10)) { pilih = t * 10; for (let n = 1; n < 10; n++) if (terbuka(t * 10 + n)) pilih = t * 10 + n; }
+    gambar(); if (onPreviewLevel) onPreviewLevel(terbuka(t * 10) ? pilih : t * 10);
+  };
+  kiri.onclick = () => geser(-1); kanan.onclick = () => geser(1);
+  // geser jari kiri-kanan juga bisa
+  let sx = null;
+  wrap.addEventListener('pointerdown', e => { sx = e.clientX; });
+  wrap.addEventListener('pointerup', e => { if (sx !== null && Math.abs(e.clientX - sx) > 60) geser(e.clientX < sx ? 1 : -1); sx = null; });
+  gambar();
+  wrap.append(dunia, titik, petak, ket);
   const row = el('div', 'opt');
-  for (const k of Object.keys(DIFF)) {
-    const lab = el('label', '', '<input type="radio" name="diff" value="' + k + '"' + (k === diff ? ' checked' : '') + '>' + DIFF[k].name);
-    row.appendChild(lab);
-  }
+  for (const k of Object.keys(DIFF)) row.appendChild(el('label', '', '<input type="radio" name="diff" value="' + k + '"' + (k === diff ? ' checked' : '') + '>' + DIFF[k].name));
   wrap.appendChild(row);
-  overlay('Amajing Defender', 'Bangun menara karaktermu, hentikan monster sebelum mencapai ujung jalur.', [
-    { label: 'Mulai bermain', primary: true, fn: () => {
-      const dk = (document.querySelector('input[name=diff]:checked') || { value: 'normal' }).value;
-      onStart(parseInt(sel.value, 10), dk);
-    } },
+  overlay('Amajing Defender', '', [
+    { label: 'Mulai bermain', primary: true, fn: () => onStart(pilih, (document.querySelector('input[name=diff]:checked') || { value: 'normal' }).value) },
+    { label: '♾️ Tanpa Batas', kelas: 'tanpa', fn: onTanpa },
     ...extraButtons
   ], wrap);
+  gambar();
 }
 
 export function setStartEnabled() {}

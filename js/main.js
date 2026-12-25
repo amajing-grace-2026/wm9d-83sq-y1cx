@@ -1,8 +1,9 @@
 // Amajing Defender: penghubung semua modul (3D, logika, efek, suara, antarmuka).
 import * as THREE from '../vendor/three.module.min.js';
-import { TOWERS, TOWER_KEYS, LEVELS, DIFF, ELEM, ENEMY, COMBO_INFO } from './data.js';
+import { TOWERS, TOWER_KEYS, LEVELS, TEMA, TANPA, LV_MAX, labelLevel, DIFF, ELEM, ENEMY, COMBO_INFO } from './data.js';
 import { createGame } from './logic.js';
-import { buildEnemy, buildProjectile } from './models.js';
+import { buildProjectile } from './models.js';
+import { Pasukan } from './monster.js';
 import { buildTower } from './menara.js';
 import { buildWorld, buangDunia, toW, animateWorld } from './world.js';
 import { createFx } from './fx.js';
@@ -11,6 +12,7 @@ import * as AU from './audio.js';
 import * as MU from './musik.js';
 import { equipped, SKIN_CATALOG, getSkin, owned, buy, equip, coins, hasPortal } from './skins.js';
 import * as SC from './scores.js';
+import * as ST from './statistik.js';
 
 /* =============================== renderer & scene =============================== */
 const canvas = document.getElementById('gl');
@@ -38,6 +40,7 @@ rim.position.set(12, 9, -10);
 scene.add(rim);
 
 const fx = createFx(scene);
+const pasukan = new Pasukan(scene);   // semua monster digambar massal
 let world = null;
 const towerRoots = new Map();   // tower id -> rig
 const enemyObjs = new Map();    // enemy id -> obj
@@ -63,6 +66,12 @@ const EVT = {
   chain: ({ pts }) => onChain(pts),
   boom: ({ x, y, r }) => onBoom(x, y, r),
   miss: () => {},
+  sembuh: ({ enemy, r }) => { const w = worldOf(enemy.x, enemy.y); fx.ring(w.x, 0.08, w.z, '#7dffb8', r / 40, 0.6); },
+  pecah: ({ enemy }) => { const w = worldOf(enemy.x, enemy.y); fx.burst(w.x, 0.9, w.z, ['#7fd0ff', '#ffffff'], 12, 4, 0.6, 0.8, 6); popAt(w.x, 1.9, w.z, 'Perisai pecah!', '#7fd0ff', true); },
+  bangkit: ({ enemy }) => { const w = worldOf(enemy.x, enemy.y); fx.ring(w.x, 0.08, w.z, '#c9a0ff', 1.8, 0.5); popAt(w.x, 1.9, w.z, 'Bangkit lagi!', '#d9b8ff', true); },
+  amuk: ({ enemy }) => { const w = worldOf(enemy.x, enemy.y); fx.ring(w.x, 0.08, w.z, '#ff4a3a', 3, 0.6); popAt(w.x, 3, w.z, 'MENGAMUK!', '#ff6a5a', true); shake = Math.max(shake, 0.3); },
+  panggil: ({ enemy }) => { const w = worldOf(enemy.x, enemy.y); fx.ring(w.x, 0.08, w.z, '#ffd34d', 2.4, 0.5); },
+
   waveStart: ({ wave, boss }) => onWaveStart(wave, boss),
   waveEnd: ({ wave, bonus }) => onWaveEnd(wave, bonus),
   won: ({ idx, last }) => onWon(idx, last),
@@ -237,13 +246,15 @@ function resetCam() { camYawT = RUMAH.yaw; camHT = RUMAH.h; camTxT = RUMAH.x; ca
 
 /* =============================== dunia & level =============================== */
 let phase = 'menu';   // 'menu' | 'play' | 'paused' | 'over' | 'won' | 'gameWon'
-const GROUND_TINT = { grass: ['#e4f7ff', '#4f7a3c', '#bfe8ff'], forest: ['#d6f2e0', '#2f5a33', '#9fd3e6'], sand: ['#fff3d6', '#8a6a30', '#ffe2b0'], rock: ['#e2e8f2', '#4a4f58', '#c7d4e6'], snow: ['#ffffff', '#9fb8c8', '#dff0ff'] };
+const GROUND_TINT = {   // cahaya langit, pantulan tanah, warna latar
+  grass: ['#e4f7ff', '#4f7a3c', '#bfe8ff'], forest: ['#d6f2e0', '#2f5a33', '#8fc9c0'], sand: ['#fff3d6', '#8a6a30', '#ffe2b0'], kota: ['#e8f1ff', '#5d6a62', '#b4d2f0'], rock: ['#e6ecf4', '#4f5a4c', '#c3d6ea'],
+  pantai: ['#f2fbff', '#9a8a5a', '#8fe0f2'], industri: ['#f0e6da', '#4a4f58', '#d8b792'], snow: ['#ffffff', '#9fb8c8', '#dff0ff'], lava: ['#ffd9c4', '#6a2a1a', '#5a2420'], kastil: ['#ded2ff', '#3a3058', '#3a2f5c']
+};
 
 function buildLevelWorld(idx) {
   if (world) buangDunia(world);
   petaIdx = idx;
-  const L = LEVELS[idx];
-  G.setup(idx);
+  const L = G.setup(idx) || G.level;
   world = buildWorld(scene, L, G);
   fitCamera();
   const tint = GROUND_TINT[L.ground] || GROUND_TINT.grass;
@@ -252,9 +263,7 @@ function buildLevelWorld(idx) {
   scene.fog = new THREE.Fog(tint[2], 60, 140);
   for (const r of towerRoots.values()) scene.remove(r.root);
   towerRoots.clear();
-  for (const o of enemyObjs.values()) { scene.remove(o.root); scene.remove(o.hpBar); }
   enemyObjs.clear();
-  for (const d of dying) { scene.remove(d.o.root); scene.remove(d.o.hpBar); }
   dying.length = 0;
   for (const s of shrinking) scene.remove(s.root);
   shrinking.length = 0;
@@ -271,11 +280,19 @@ function onPreview(idx) {
 }
 
 // skor saat level dimulai: mengulang level mengembalikan skor ke titik ini, jadi skor tidak bisa ditimbun
-let skorAwal = 0, runId = Date.now();
-function ulangiLevel() { UI.hideOverlay(); G.campScore = skorAwal; G.loadLevel(G.levelIdx, G.diffKey); }
+let skorAwal = 0, runId = Date.now(), durasi = 0, dicatat = true;
+function ulangiLevel() { catatMain('berhenti'); UI.hideOverlay(); if (G.tanpa) { mulaiTanpa(); return; } G.campScore = skorAwal; G.loadLevel(G.levelIdx, G.diffKey); }
+function mulaiTanpa() { UI.hideOverlay(); G.campScore = 0; runId = Date.now(); G.loadLevel(TANPA, 'normal'); }
+// satu baris statistik per permainan; yang ditinggalkan sebelum gelombang pertama tidak dihitung
+function catatMain(hasil) {
+  if (dicatat || !G.waveNo) return;
+  dicatat = true;
+  const belanja = {}; for (const k in G.belanja) if (G.belanja[k] > 0) belanja[k] = G.belanja[k];
+  ST.catat({ mode: G.tanpa ? 'tanpa' : 'level', level: G.levelIdx, diff: G.diffKey, hasil, wave: G.waveNo, detik: Math.round(durasi), belanja, dibangun: { ...G.dibangun }, t: Date.now() });
+}
 function onLevelLoaded() {
   phase = 'play';
-  skorAwal = G.campScore || 0;
+  skorAwal = G.campScore || 0; durasi = 0; dicatat = false;
   UI.closeRadial(); UI.hideWaveInfo();
   for (const f of floaters) if (f.el) f.el.remove();
   floaters.length = 0;
@@ -284,8 +301,8 @@ function onLevelLoaded() {
   resetCam();
   UI.setHud(G);
   AU.play('click');
-  UI.banner('Level ' + (G.levelIdx + 1) + ' · ' + LEVELS[G.levelIdx].name, '#ffe066');
-  saveDiff();
+  UI.banner(G.tanpa ? 'Tanpa Batas' : G.level.name + ' ' + labelLevel(G.levelIdx), G.tanpa ? '#d9b8ff' : TEMA[G.level.tema].col);
+  if (!G.tanpa) saveDiff();
 }
 
 /* =============================== interaksi =============================== */
@@ -418,14 +435,14 @@ function openBuildMenu(spot) {
 function openUpgradeMenu(t) {
   radialTower = t; radialSpot = null;
   const T = TOWERS[t.type];
-  const canUp = t.lvl < 3;
+  const canUp = t.lvl < LV_MAX;
   const nextCost = canUp ? T.upg[t.lvl].cost : 0;
   const items = [
     {
       label: canUp ? 'Upgrade' : 'Maks', cost: canUp ? nextCost : undefined,
-      thumb: THUMBS[t.type] && THUMBS[t.type][Math.min(3, t.lvl + (canUp ? 1 : 0))],
+      thumb: THUMBS[t.type] && THUMBS[t.type][Math.min(LV_MAX, t.lvl + (canUp ? 1 : 0))],
       color: '#7fffd4', key: 'U', disabled: !canUp || G.gold < nextCost,
-      isDisabled: () => t.lvl >= 3 || G.gold < TOWERS[t.type].upg[t.lvl].cost,
+      isDisabled: () => t.lvl >= LV_MAX || G.gold < TOWERS[t.type].upg[t.lvl].cost,
       tip: canUp ? UI.towerTip(t.type, t.lvl + 1, G) + '<div class="tst">Biaya <b>' + nextCost + '</b> gold</div>' : '<div class="tst">Sudah level maksimum.</div>',
       onClick: () => { if (G.upgrade(t)) UI.closeRadial(); },
       onEnter: () => { if (canUp) { const w = worldOf(t.x, t.y); showRange(w.x, w.z, G.stats({ type: t.type, lvl: t.lvl + 1 }).range, T.color); } },
@@ -449,7 +466,7 @@ function openUpgradeMenu(t) {
   ];
   const wt = worldOf(t.x, t.y);
   showRange(wt.x, wt.z, G.stats(t).range, T.color);
-  UI.openRadial(towerScreen(t), items, T.name + ' · Lv ' + (t.lvl + 1), true);
+  UI.openRadial(towerScreen(t), items, T.name + ' · Lv ' + (t.lvl + 1) + (canUp ? '' : ' MAKS'), true);
   AU.play('click');
 }
 
@@ -518,7 +535,7 @@ document.getElementById('btnMenu').onclick = () => {
   UI.closeRadial();
   UI.overlay('Jeda', 'Permainan dijeda. Lanjutkan, ulangi level ini, atau kembali ke menu.', [
     { label: 'Lanjutkan', primary: true, fn: () => { UI.hideOverlay(); if (phase === 'paused') togglePause(); } },
-    { label: 'Ulangi level', fn: ulangiLevel },
+    ...(G.tanpa && G.waveNo ? [{ label: 'Akhiri & simpan skor', fn: () => { G.phase = 'over'; onOver(); } }] : [{ label: 'Ulangi level', fn: ulangiLevel }]),
     ...(getComputedStyle(document.getElementById('camPanel')).display === 'none' ? [{ label: 'Kembalikan kamera', fn: () => { resetCam(); UI.hideOverlay(); if (phase === 'paused') togglePause(); } }] : []),
     tombolMusik(),
     { label: 'Menu awal', fn: () => showStartMenu() }
@@ -563,6 +580,7 @@ function placeTowerPopup(t, text, color) {
 }
 function popAt(x, y, z, text, color = '#fff', big = false) {
   const d = { x, y, z, text, color, big, t: 0 };
+  if (!big && floaters.length > 40) return d;   // terlalu ramai: angka kerusakan kecil dilewati
   floaters.push(d);
   return d;
 }
@@ -644,11 +662,11 @@ function onImpact(x, y, elem, tower) {
 
 function onHit(e, dmg, elem, combo) {
   const o = enemyObjs.get(e.id);
-  if (o) { o.flash = 1; o.squash = 1; }
+  if (o) { o.flash = 1; o.sq = 1; }
   sfxThrottle('hit', 0.05);
   const w = worldOf(e.x, e.y);
   if (combo) {
-    popAt(w.x, 1.5, w.z, combo + '!', ELEM[elem].col, true);
+    popAt(w.x, 1.5, w.z, combo + '!', ELEM[elem].col, G.enemies.length < 30);
   } else {
     popAt(w.x + (Math.random() - 0.5) * 0.4, 1.4, w.z, String(Math.round(dmg)), elem === 'phys' ? '#ffffff' : ELEM[elem].col, false);
   }
@@ -667,18 +685,18 @@ function onKill(e, reward) {
     enemyObjs.delete(e.id);
     dying.push({ o, t: 0, x: w.x, z: w.z });
   }
-  const col = ENEMY[e.kind].col;
-  fx.burst(w.x, 0.9, w.z, [col, '#ffd34d', '#ffffff', '#ff9ad5', '#7fffd4'], 26, 5.5, 0.9, 1, 9);
+  const E = ENEMY[e.kind], col = E.col;
+  fx.burst(w.x, 0.9, w.z, [col, '#ffd34d', '#ffffff', '#ff9ad5', '#7fffd4'], E.bos ? 60 : G.enemies.length > 25 ? 11 : 24, 5.5, 0.9, 1, 9);
   fx.ring(w.x, 0.05, w.z, col, 2.6, 0.45);
   fx.puff(w.x, 0.8, w.z, 4, '#ffffff', 0.4);
-  AU.play(Math.random() < 0.6 ? 'balloon' : 'bubblePop');
+  sfxThrottle(Math.random() < 0.6 ? 'balloon' : 'bubblePop', 0.07);
+  if (E.bos) { shake = 0.6; fx.ring(w.x, 0.06, w.z, '#ffe066', 5, 0.8); AU.play('firework'); popAt(w.x, 3.4, w.z, E.nama + ' tumbang!', '#ffe066', true); }
   popAt(w.x, 2.0, w.z, '+' + reward, '#ffe066', true);
   UI.setHud(G);
 }
 
 function onLeak(e, pen) {
-  const o = enemyObjs.get(e.id);
-  if (o) { enemyObjs.delete(e.id); scene.remove(o.root); scene.remove(o.hpBar); }
+  enemyObjs.delete(e.id);
   shake = 0.5;
   AU.play('leak');
   const x = worldOf(e.x, e.y);
@@ -688,15 +706,10 @@ function onLeak(e, pen) {
 }
 
 function onSpawn(e) {
-  const obj = buildEnemy(e.kind);
-  const w = worldOf(e.x, e.y);
-  obj.root.position.set(w.x, 0, w.z);
-  obj.root.scale.setScalar(0.01);
-  obj.spawnT = 0;
-  scene.add(obj.root);
-  scene.add(obj.hpBar);
-  obj.root.remove(obj.hpBar);
-  enemyObjs.set(e.id, obj);
+  const E = ENEMY[e.kind];
+  // berjalan dua baris (kiri dan kanan jalan), jadi gerombolan terlihat ramai tapi tidak saling menembus
+  enemyObjs.set(e.id, { kind: e.kind, bos: !!E.bos, uk: E.size * (E.bos ? 1 : 0.94 + Math.random() * 0.12), geser: E.bos ? 0 : (e.id % 2 ? 1 : -1) * (0.17 + Math.random() * 0.2), gx: 0, gz: 0,
+    x: 0, y: 0, z: 0, yaw: Math.atan2(e.dirX, e.dirY), sx: 0.01, sy: 0.01, sq: 0, walk: Math.random() * 6, fase: Math.random() * 6, flash: 0, frac: 1, sh: 0, bar: false, barY: 0, beku: false, racun: false, spawnT: 0 });
 }
 
 function onChain(pts) {
@@ -719,18 +732,21 @@ function onWaveStart(wave, boss) {
   if (boss) setTimeout(() => AU.play('boss'), 350);
   const n = {};
   for (const q of G.spawnQ) n[q.kind] = (n[q.kind] || 0) + 1;
-  UI.waveInfo(wave, G.totalWaves, G.spawnQ.length, Object.keys(ENEMY).filter(k => n[k]).map(k => ({ n: n[k], nama: ENEMY[k].label.split(' ')[0], sifat: ENEMY[k].sifat, col: ENEMY[k].col })), boss);
+  // tanpa batas: teks besar hanya di awal dan saat boss, supaya layar tidak tertutup terus
+  if (G.tanpa && wave > 1 && !boss) UI.banner('Gelombang ' + wave, '#ffe066');
+  else UI.waveInfo(wave, G.totalWaves, G.spawnQ.length, Object.keys(ENEMY).filter(k => n[k] && !ENEMY[k].bos).map(k => ({ n: n[k], nama: ENEMY[k].nama, sifat: ENEMY[k].sifat, col: ENEMY[k].col })), Object.keys(n).filter(k => ENEMY[k].bos).map(k => ENEMY[k].nama).join(' & '));
   UI.setHud(G);
 }
 function onWaveEnd(wave, bonus) {
   AU.play('coin');
-  UI.banner('Gelombang bersih!', '#7fffd4');
+  if (!G.tanpa) UI.banner('Gelombang bersih!', '#7fffd4');
   popAt(0, 2.4, 0, '+' + bonus + ' bonus', '#ffe066', true);
   UI.setHud(G);
 }
 
 // Kemenangan: 3.8-5.5 detik perayaan dulu (kamera berputar, kembang api, konfeti, tower melompat)
 function onWon(idx, last) {
+  catatMain('menang');
   celeb = { t: 0, max: last ? 5.5 : 3.8, idx, last, nextFw: 0, nextConf: 0, sfxT: 0 };
   phase = 'celebrate';
   UI.closeRadial();
@@ -786,28 +802,38 @@ function updateCelebrate(dt) {
 
 function finishWin(idx, last) {
   phase = last ? 'gameWon' : 'won';
-  const prog = loadProgress();
-  if (idx + 1 > prog.unlocked) prog.unlocked = Math.min(LEVELS.length - 1, idx + 1);
-  saveProgress(prog);
-  if (window.amajing) amajing.skor(idx + 1, 'Selesai ' + (idx + 1) + ' level');
-  if (last) {
-    UI.overlay('Tamat!', 'Semua level selesai. Terima kasih sudah bermain.', [{ label: 'Menu', primary: true, fn: showStartMenu }], scoreBlock(true));
-  } else {
-    UI.overlay('Level ' + (idx + 1) + ' selesai', 'Bagus! Level berikutnya menunggu.', [
-      { label: 'Lanjut ke level ' + (idx + 2), primary: true, fn: () => { UI.hideOverlay(); G.loadLevel(idx + 1, G.diffKey); } },
-      { label: 'Menu', fn: showStartMenu }
-    ], scoreBlock(true, false));
-  }
+  const p = loadProgress(), penuh = G.level.lives + DIFF[G.diffKey].lives, s = G.lives >= penuh * 0.9 ? 3 : G.lives >= penuh * 0.5 ? 2 : 1;
+  const duniaBaru = idx % 10 === 4 && idx < 90 && !terbuka(p, idx + 6);
+  p.bintang[idx] = Math.max(p.bintang[idx] || 0, s);
+  p.akhir = Math.min(LEVELS.length - 1, idx + 1);
+  saveProgress(p);
+  const n = Object.keys(p.bintang).length;
+  if (window.amajing) amajing.skor(n, 'Selesai ' + n + ' level');
+  const x = document.createElement('div');
+  x.className = 'scoreBox';
+  x.innerHTML = '<div class="bintang">' + [1, 2, 3].map(i => '<i class="' + (i <= s ? 'ada' : '') + '" style="animation-delay:' + i * 0.18 + 's">★</i>').join('') + '</div><div class="sub">' + (s === 3 ? 'Sempurna!' : 'Sisa nyawa ' + Math.max(0, G.lives) + ' dari ' + penuh + '. Jaga minimal ' + Math.ceil(penuh * 0.9) + ' untuk 3 bintang.') + '</div>' + (duniaBaru ? '<div class="baru">Dunia baru terbuka: ' + TEMA[Math.floor(idx / 10) + 1].ikon + ' ' + TEMA[Math.floor(idx / 10) + 1].nama + '!</div>' : '');
+  if (last) UI.overlay('Tamat!', 'Semua dunia sudah kamu taklukkan. Sekarang coba mode Tanpa Batas!', [{ label: '♾️ Tanpa Batas', primary: true, fn: mulaiTanpa }, { label: 'Menu', fn: showStartMenu }], x);
+  else UI.overlay(G.level.name + ' ' + labelLevel(idx) + ' selesai', '', [
+    { label: 'Lanjut ke ' + labelLevel(idx + 1), primary: true, fn: () => { UI.hideOverlay(); G.loadLevel(idx + 1, G.diffKey); } },
+    ...(s < 3 ? [{ label: 'Ulangi', fn: ulangiLevel }] : []),
+    { label: 'Menu', fn: showStartMenu }
+  ], x);
   UI.setHud(G);
 }
+const jam = (d) => Math.floor(d / 60) + ' menit ' + String(Math.round(d % 60)).padStart(2, '0') + ' detik';
 function onOver() {
   phase = 'over';
+  catatMain('kalah');
   UI.closeRadial(); UI.hideWaveInfo();
   AU.play('lose');
-  UI.overlay('Kalah', 'Nyawa habis. Coba susunan menara yang berbeda.', [
+  if (G.tanpa) UI.overlay('Gelombang ' + G.waveNo, 'Bertahan ' + jam(durasi) + ' dan mengalahkan ' + G.kalahkan + ' monster.', [
+    { label: 'Main lagi', primary: true, fn: mulaiTanpa },
+    { label: 'Menu', fn: showStartMenu }
+  ], scoreBlock());
+  else UI.overlay('Kalah', 'Kamu bertahan sampai gelombang ' + G.waveNo + ' dari ' + G.totalWaves + '. Coba susunan menara yang berbeda.', [
     { label: 'Ulangi level', primary: true, fn: ulangiLevel },
     { label: 'Menu', fn: showStartMenu }
-  ], scoreBlock(false));
+  ]);
   UI.setHud(G);
 }
 function onDeny(spot, why) {
@@ -899,8 +925,9 @@ function openHelp() {
   box.innerHTML = '<h3>Dasar</h3><ul><li>Ketuk lingkaran kosong untuk membangun, ketuk menara untuk upgrade atau jual.</li>'
     + '<li>' + (hp ? 'Tahan jari di gambar menara' : 'Arahkan kursor ke gambar menara') + ' untuk melihat kekuatannya.</li>'
     + '<li>' + (hp ? 'Cubit dua jari untuk memperbesar dan menggeser peta. Geser satu jari untuk memutar.' : 'Geser untuk memutar, roda tetikus untuk memperbesar, Shift + geser untuk memindahkan peta.') + '</li>'
-    + '<li>Menara yang baru dibangun bisa dibatalkan dengan gold kembali penuh, selama gelombang belum dimulai.</li></ul>'
-    + '<h3>Monster</h3><ul>' + Object.values(ENEMY).map(E => '<li><b style="color:' + E.col + '">' + E.label.split(' ')[0] + '</b> (' + E.sifat + '): ' + res(E) + (E.lives > 1 ? ', mengurangi ' + E.lives + ' nyawa' : '') + '.</li>').join('') + '</ul>'
+    + '<li>Menara yang baru dibangun bisa dibatalkan dengan gold kembali penuh, selama gelombang belum dimulai.</li><li>Tiap menara bisa di-upgrade sampai level 5.</li><li>Dunia berikutnya terbuka setelah kamu menyelesaikan peta 5.</li></ul>'
+    + '<h3>Tanpa Batas</h3><ul><li>Monster datang terus dan makin kuat. Raja muncul tiap 5 gelombang. Skornya masuk papan 5 teratas.</li></ul>'
+    + '<h3>Monster</h3><ul>' + Object.values(ENEMY).filter(E => !E.anak).map(E => '<li><b style="color:' + E.col + '">' + E.nama + '</b> (' + E.sifat + '): ' + res(E) + (E.lives > 1 ? ', mengurangi ' + E.lives + ' nyawa' : '') + '.</li>').join('') + '</ul>'
     + '<h3>Kombinasi elemen</h3><ul>' + COMBO_INFO.map(c => '<li>' + esc(c) + '</li>').join('') + '</ul>';
   UI.overlay('Cara Main', '', [{ label: 'Kembali', primary: true, fn: showStartMenu }], box);
 }
@@ -909,55 +936,83 @@ async function openBoard() {
   const box = document.createElement('div');
   box.className = 'board';
   box.innerHTML = '<div class="sub">Memuat papan skor…</div>';
-  UI.overlay('Papan Skor', SC.SCORE_URL ? 'Top scorer dari semua pemain.' : 'Skor terbaik yang tersimpan di perangkat ini.', [
-    { label: 'Kembali', primary: true, fn: showStartMenu }
+  UI.overlay('5 Teratas', SC.SCORE_URL ? 'Mode Tanpa Batas, semua pemain.' : 'Mode Tanpa Batas, skor di perangkat ini.', [
+    { label: '♾️ Main Tanpa Batas', primary: true, fn: mulaiTanpa },
+    { label: '📊 Statistik', fn: openStat },
+    { label: 'Kembali', fn: showStartMenu }
   ], box);
-  box.innerHTML = boardHtml(await SC.top(10));
+  box.innerHTML = boardHtml(await SC.top(5));
 }
-function boardHtml(list) {
-  if (!list || !list.length) return '<div class="sub">Belum ada skor. Mainkan sampai selesai untuk masuk papan!</div>';
-  return '<ol class="boardList">' + list.map(x => '<li><b>' + esc(x.name) + '</b><span>' + Math.round(x.score).toLocaleString('id-ID')
-    + '</span><small>' + esc((DIFF[x.diff] || { name: x.diff || '' }).name) + ' · ' + (x.won ? 'TAMAT' : 'Lv ' + ((x.level || 0) + 1)) + '</small></li>').join('') + '</ol>';
+function boardHtml(list, run) {
+  if (!list || !list.length) return '<div class="sub">Belum ada skor. Jadilah yang pertama!</div>';
+  return '<ol class="boardList">' + list.map((x, i) => '<li' + (run && String(x.run) === String(run) ? ' class="aku"' : '') + '><i>' + (['🥇', '🥈', '🥉'][i] || i + 1) + '</i><b>' + esc(x.name) + '</b><span>' + Math.round(+x.score || 0).toLocaleString('id-ID')
+    + '</span><small>Gel. ' + Math.round(+x.wave || 0) + '</small></li>').join('') + '</ol>';
 }
 
-// kotak skor di akhir permainan: nama, simpan, dan 10 besar
-function scoreBlock(won, tamat = won) {
+// kotak skor di akhir mode Tanpa Batas: nama, simpan, dan 5 teratas
+function scoreBlock() {
   const wrap = document.createElement('div');
   wrap.className = 'scoreBox';
-  const sc = Math.round(G.campScore || 0);
+  const sc = Math.round(G.campScore || 0), data = { score: sc, wave: G.waveNo, detik: Math.round(durasi), run: runId };
   let saved = '';
   try { saved = localStorage.getItem('td_name') || ''; } catch (e) { saved = ''; }
   wrap.innerHTML = '<div class="bigScore">' + sc.toLocaleString('id-ID') + '<small> poin</small></div>'
     + '<input class="scName" maxlength="16" placeholder="Nama kamu" value="' + esc(saved) + '">'
     + '<button class="pri2">Simpan ke papan skor</button><div class="sub scMsg"></div><div class="scList"></div>';
-  const btn = wrap.querySelector('button');
+  const btn = wrap.querySelector('button'), daftar = wrap.querySelector('.scList');
+  SC.top(5).then(l => { if (!btn.disabled) daftar.innerHTML = boardHtml(l); });
   btn.onclick = async () => {
     const name = (wrap.querySelector('.scName').value.trim() || 'Pemain').slice(0, 16);
     try { localStorage.setItem('td_name', name); } catch (e) { /* abaikan */ }
     btn.disabled = true;
-    const r = await SC.submit({ name, score: sc, level: G.levelIdx, diff: G.diffKey, won: tamat, t: Date.now(), run: runId });
+    const r = await SC.submit({ name, t: Date.now(), ...data });
     wrap.querySelector('.scMsg').textContent = r.ok ? (r.remote ? 'Skor terkirim ke papan skor.' : 'Skor disimpan di perangkat ini.') : 'Gagal mengirim. Skor tetap tersimpan di perangkat ini.';
-    wrap.querySelector('.scList').innerHTML = boardHtml(await SC.top(5));
+    daftar.innerHTML = boardHtml(await SC.top(5), data.run);
   };
   return wrap;
 }
 
+// statistik: rata-rata level kalah, lama main, dan gold per jenis menara
+async function openStat() {
+  const box = document.createElement('div');
+  box.className = 'bantuan';
+  const R = await ST.ambil(), mt = (d) => d ? (d / 60).toFixed(1).replace('.', ',') + ' mnt' : '-', mx = Math.max(1, ...TOWER_KEYS.map(k => R.belanja[k] || 0));
+  const kotak = (b, t) => '<div><b>' + b + '</b>' + t + '</div>';
+  box.innerHTML = R.main ? '<div class="statG">' + kotak(R.main, 'permainan, ' + R.menang + ' menang') + kotak(R.kalah ? 'Level ' + labelLevel(Math.max(0, Math.round(R.levelKalah) - 1)) : '-', 'rata-rata kalah') + kotak(mt(R.detikKalah), 'main sampai kalah') + kotak(R.kalah ? R.waveKalah.toFixed(1).replace('.', ',') : '-', 'gelombang saat kalah')
+    + kotak(R.tanpa ? Math.round(R.waveTanpa) : '-', 'gelombang di Tanpa Batas') + kotak(mt(R.detikTanpa), 'bertahan di Tanpa Batas') + '</div><h3>Rata-rata gold per permainan</h3>'
+    + TOWER_KEYS.map(k => '<div class="statB"><span>' + TOWERS[k].name + '</span><i style="--c:' + TOWERS[k].color + ';width:' + (R.belanja[k] || 0) / mx * 100 + '%"></i><span>' + (R.belanja[k] || 0).toLocaleString('id-ID') + '</span></div>').join('')
+    : '<div class="sub">Belum ada data. Mainkan satu level dulu.</div>';
+  UI.overlay('Statistik', R.server ? 'Dari semua pemain.' : 'Dari permainan di perangkat ini.', [{ label: 'Kembali', primary: true, fn: openBoard }], box);
+}
+
 /* =============================== progres & menu =============================== */
 const PROG_KEY = 'td_progress';
+// { bintang: {idx: 1..3}, akhir: peta terakhir, tema: dunia yang sudah terbuka dari versi lama, diff }
 function loadProgress() {
-  try { const s = JSON.parse(localStorage.getItem(PROG_KEY) || 'null'); if (s && typeof s.unlocked === 'number') return Object.assign({ unlocked: 0, diff: 'normal' }, s); } catch (e) { /* abaikan */ }
-  return { unlocked: 0, diff: 'normal' };
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem(PROG_KEY) || 'null'); } catch (e) { /* abaikan */ }
+  p = Object.assign({ bintang: {}, akhir: 0, tema: 0, diff: 'normal' }, p);
+  // versi lama punya 10 level, satu per dunia: dunia yang sudah dicapai tetap terbuka
+  if (typeof p.unlocked === 'number') { p.tema = Math.max(p.tema, Math.min(9, p.unlocked)); p.akhir = p.tema * 10; delete p.unlocked; }
+  return p;
+}
+function terbuka(p, i) {
+  const t = Math.floor(i / 10);
+  if (i % 10) return !!p.bintang[i - 1];
+  return t === 0 || t <= p.tema || !!p.bintang[i - 6];
 }
 function saveProgress(p) { try { localStorage.setItem(PROG_KEY, JSON.stringify(p)); } catch (e) { /* abaikan */ } }
 function saveDiff() { const p = loadProgress(); p.diff = G.diffKey; saveProgress(p); }
 
 function showStartMenu() {
+  catatMain('berhenti');
   phase = 'menu';
   G.phase = 'menu';
   UI.closeRadial();
   const p = loadProgress();
   UI.startMenu({
-    unlocked: p.unlocked, diff: p.diff || 'normal',
+    awal: terbuka(p, p.akhir) ? p.akhir : 0, diff: DIFF[p.diff] ? p.diff : 'normal', terbuka: (i) => terbuka(p, i), bintang: (i) => p.bintang[i] || 0,
+    onTanpa: mulaiTanpa,
     onStart: (idx, dk) => {
       UI.hideOverlay();
       G.campScore = 0; runId = Date.now();
@@ -971,7 +1026,7 @@ function showStartMenu() {
       tombolMusik()
     ]
   });
-  onPreview(p.unlocked);
+  onPreview(terbuka(p, p.akhir) ? p.akhir : 0);
   UI.setHud(G);
 }
 
@@ -993,7 +1048,7 @@ function bidik(cam, root) {
 /* =============================== thumbnail tower (2D untuk menu) =============================== */
 const THUMBS = {};
 function makeThumbs() {
-  for (const k of TOWER_KEYS) THUMBS[k] = [0, 1, 2, 3].map(l => renderPreview(k, l, equipped(k)));
+  for (const k of TOWER_KEYS) THUMBS[k] = [0, 1, 2, 3, 4].map(l => renderPreview(k, l, equipped(k)));
 }
 
 // pratinjau satu tower dengan skin tertentu (dipakai di toko skin)
@@ -1180,7 +1235,7 @@ let frameKe = 0;
 function aturSuasana() {
   if (!introDone || phase === 'celebrate' || phase === 'over') return MU.suasana(null);
   const main = phase === 'play' || phase === 'paused';
-  const nama = !main || !G.waveActive ? 'tenang' : G.enemies.some(e => e.kind === 'boss' && !e.dead) ? 'boss' : 'perang';
+  const nama = !main || !G.waveActive ? 'tenang' : G.enemies.some(e => ENEMY[e.kind].bos && !e.dead) ? 'boss' : 'perang';
   MU.suasana(nama, phase === 'paused');
 }
 // browser baru mengizinkan suara setelah sentuhan pertama
@@ -1210,6 +1265,7 @@ function loop(now) {
     const sim = phase === 'play' ? dt * G.speed : 0;
     const n = Math.max(1, Math.ceil(sim / (1 / 30)));
     for (let i = 0; i < n; i++) G.update(sim / n);
+    if (phase === 'play' && G.waveNo) durasi += dt;
   }
   if (celeb) updateCelebrate(dt);
   syncWorld(dt);
@@ -1277,50 +1333,39 @@ function syncWorld(dt) {
 
   // musuh
   // musuh yang sudah mati tidak boleh dibuat ulang (penyebab life bar tertinggal)
-  const aliveIds = new Set();
+  const aliveIds = new Set(), daftar = [];
   for (const e of G.enemies) {
     if (e.dead) continue;
     aliveIds.add(e.id);
     let o = enemyObjs.get(e.id);
-    if (!o) { onSpawn(e); o = enemyObjs.get(e.id); if (!o) continue; }
-    const w = worldOf(e.x, e.y);
-    o.root.position.x = w.x; o.root.position.z = w.z;
-    o.spawnT = (o.spawnT || 0) + dt;
-    const sc = Math.min(1, o.spawnT / 0.35);
-    const pop = 1 - Math.pow(1 - sc, 3);
-    o.root.scale.setScalar(Math.max(0.01, pop * ENEMY[e.kind].size));
-    const target = Math.atan2(e.dirX || 0, e.dirY || 1);
-    let d = target - o.root.rotation.y;
+    if (!o) { onSpawn(e); o = enemyObjs.get(e.id); }
+    const w = worldOf(e.x, e.y), k = Math.min(1, dt * 7);
+    o.gx += (-e.dirY * o.geser - o.gx) * k; o.gz += (e.dirX * o.geser - o.gz) * k;
+    o.x = w.x + o.gx; o.z = w.z + o.gz; o.y = 0.1;
+    o.spawnT += dt;
+    const pop = 1 - Math.pow(1 - Math.min(1, o.spawnT / 0.35), 3);
+    o.sx = o.sy = Math.max(0.01, pop * o.uk);
+    let d = Math.atan2(e.dirX || 0, e.dirY || 0) - o.yaw;
     while (d > Math.PI) d -= Math.PI * 2;
     while (d < -Math.PI) d += Math.PI * 2;
-    o.root.rotation.y += d * Math.min(1, dt * 10);
-    const frozen = e.frozenT > 0;
-    const spd = frozen ? 0 : e.spd * (e.slowT > 0 ? 1 - e.slowA : 1);
-    o.walk = (o.walk || 0) + spd * dt * 0.09;
-    o.legs.forEach((leg, i) => { leg.rotation.x = Math.sin(o.walk * 6 + (i % 2) * Math.PI) * (frozen ? 0 : 0.55); });
-    o.body.position.y = Math.abs(Math.sin(o.walk * 6)) * (frozen ? 0 : 0.07);
-    o.flash = Math.max(0, (o.flash || 0) - dt * 5);
-    o.squash = Math.max(0, (o.squash || 0) - dt * 6);
-    const sq = o.squash;
-    o.body.scale.set(1 + sq * 0.25, 1 - sq * 0.22, 1 + sq * 0.25);
-    const m = o.bodyMesh.material;
-    if (frozen) { m.emissive.set('#7fd8ff'); m.emissiveIntensity = 0.7; }
-    else if (o.flash > 0) { m.emissive.set('#ffffff'); m.emissiveIntensity = o.flash * 1.6; }
-    else if (e.poison.length) { m.emissive.set('#8dff4d'); m.emissiveIntensity = 0.45; }
-    else { m.emissiveIntensity = 0; }
-    const frac = Math.max(0, e.hp / e.maxHp);
-    o.hpBar.position.set(w.x, o.root.position.y + (ENEMY[e.kind].size * 1.25 + 0.6), w.z);
-    o.hpBar.quaternion.copy(camera.quaternion);
-    o.hpBar.userData.fg.scale.x = Math.max(0.001, frac);
-    o.hpBar.userData.fg.position.x = -0.43 * (1 - frac);
-    o.hpBar.userData.fg.material.color.set(frac > 0.5 ? '#6fff7a' : frac > 0.25 ? '#ffd34d' : '#ff5a4d');
-    o.hpBar.visible = frac < 1 || o.hitCount > 0;
+    o.yaw += d * Math.min(1, dt * 10);
+    o.beku = e.frozenT > 0; o.racun = e.poison.length > 0;
+    o.walk += (o.beku ? 0 : e.spd * (e.slowT > 0 ? 1 - e.slowA : 1)) * dt * 0.09 / (o.bos ? 1.8 : 1);
+    o.flash = Math.max(0, o.flash - dt * 5); o.sq = Math.max(0, o.sq - dt * 6);
+    o.frac = Math.max(0, e.hp / e.maxHp); o.sh = e.sh > 0 ? e.sh / (e.maxHp * ENEMY[e.kind].perisai) : 0;
+    o.barY = o.uk * (o.bos ? 2.75 : 1.25) + 0.6; o.bar = o.bos || o.frac < 1 || e.sh > 0;
+    daftar.push(o);
   }
-
-  // pembersihan: objek musuh yang tidak ada lagi di logika ikut dihapus beserta life bar-nya
-  for (const [id, o] of enemyObjs) {
-    if (!aliveIds.has(id)) { scene.remove(o.root); scene.remove(o.hpBar); enemyObjs.delete(id); }
+  for (const id of enemyObjs.keys()) if (!aliveIds.has(id)) enemyObjs.delete(id);
+  // animasi mati: membesar sekejap lalu meletus
+  for (let i = dying.length - 1; i >= 0; i--) {
+    const { o } = dying[i], k = (dying[i].t += dt) / 0.14;
+    if (k >= 1) { dying.splice(i, 1); continue; }
+    const s = (1 + k * 0.5) * o.uk;
+    o.sx = s * (1 - k * 0.1); o.sy = s * (1 + k * 0.2); o.flash = k; o.bar = false; o.sh = 0;
+    daftar.push(o);
   }
+  pasukan.gambar(daftar, camera, tm);
 
   // peluru
   const liveIds = new Set();
@@ -1382,23 +1427,6 @@ function syncWorld(dt) {
     if (!liveIds.has(id)) { scene.remove(po.m); projObjs.delete(id); }
   }
 
-  // animasi mati: balon membesar, meletus, lalu hilang
-  for (let i = dying.length - 1; i >= 0; i--) {
-    const d = dying[i];
-    d.t += dt;
-    const o = d.o;
-    if (d.t < 0.14) {
-      const k = d.t / 0.14;
-      const sc = (1 + k * 0.5) * ENEMY[o.kind].size;
-      o.root.scale.set(sc * (1 - k * 0.1), sc * (1 + k * 0.2), sc * (1 - k * 0.1));
-      o.bodyMesh.material.emissive.set('#ffffff');
-      o.bodyMesh.material.emissiveIntensity = k * 1.5;
-    } else {
-      o.root.visible = false;
-      scene.remove(o.hpBar);
-      dying.splice(i, 1);
-    }
-  }
 }
 
 /* =============================== start =============================== */
@@ -1424,10 +1452,9 @@ window.TD = {
   camYaw: () => camYaw, setCam: (r) => { camYawT = r; }, openShop, openBoard,
   muzzleOf: (id) => { const r = towerRoots.get(id); if (!r || !r.muzzle) return null; const v = new THREE.Vector3(); r.muzzle.getWorldPosition(v); return v.toArray().map(n => +n.toFixed(2)); },
   camH: () => camH, setH: (v) => { camHT = v; }, setPan: (x, z) => { camTxT = x; camTzT = z; }, camPos: () => camera.position.toArray(),
-  musik: MU,
+  musik: MU, mulaiTanpa, openStat, statistik: ST, loadProgress, durasi: () => durasi,
   memori: () => ({ ...renderer.info.memory, mutu: renderer.getPixelRatio() }), openHelp,
   dipilih: () => UI.isRadialOpen() ? radialSpot : null, spotNear,
-  bars: () => scene.children.filter(c => c.userData && c.userData.isBar).length,
   enemyObjs: () => enemyObjs.size, dyingCount: () => dying.length,
   testWin: () => { G.phase = 'won'; onWon(G.levelIdx, false); }, celebrating: () => !!celeb,
   spotXY: (i) => spotScreen(i)(), towerXY: (id) => { const t = G.towers.find(x => x.id === id); return t ? towerScreen(t)() : null; },

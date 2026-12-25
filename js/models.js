@@ -44,7 +44,7 @@ const G = {
 /* Lebur: semua mesh di bawah `induk` (kecuali yang lolos `lewati`) dijadikan satu mesh per material.
    Bagian polos memakai warna titik, jadi warna berbeda pun cukup sekali gambar. */
 const TOON_WARNA = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: GRAD });
-export function lebur(induk, lewati = () => false, warnaTitik = true) {
+export function lebur(induk, lewati = () => false, warnaTitik = true, semua = false) {
   const kel = new Map(), buang = [];
   induk.updateMatrixWorld(true);
   const balik = induk.matrixWorld.clone().invert();
@@ -52,7 +52,7 @@ export function lebur(induk, lewati = () => false, warnaTitik = true) {
     for (const c of o.children) {
       if (lewati(c)) continue;
       if (c.isMesh && !c.isInstancedMesh) {
-        const polos = warnaTitik && c.material.isMeshToonMaterial && !c.material.vertexColors && !(c.material.emissiveIntensity > 0 && c.material.emissive.getHex());
+        const polos = semua || warnaTitik && c.material.isMeshToonMaterial && !c.material.vertexColors && !(c.material.emissiveIntensity > 0 && c.material.emissive.getHex());
         const k = polos ? TOON_WARNA : c.material;
         if (!kel.has(k)) kel.set(k, []);
         kel.get(k).push(c); buang.push(c);
@@ -66,7 +66,7 @@ export function lebur(induk, lewati = () => false, warnaTitik = true) {
     for (const m of daftar) {
       const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, p = g.attributes.position, n = g.attributes.normal;
       m4.multiplyMatrices(balik, m.matrixWorld); nm.getNormalMatrix(m4);
-      if (mt === TOON_WARNA) c3.copy(m.material.color);
+      if (mt === TOON_WARNA) { c3.copy(m.material.color); if (semua && m.material.emissiveIntensity > 0 && m.material.emissive.getHex()) c3.multiplyScalar(1.7); }
       for (let i = 0; i < p.count; i++) {
         v.fromBufferAttribute(p, i).applyMatrix4(m4); pos.push(v.x, v.y, v.z);
         v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z);
@@ -87,25 +87,8 @@ export function lebur(induk, lewati = () => false, warnaTitik = true) {
 }
 
 // ---------- musuh ----------
-// Cetakan dibuat sekali per jenis, lalu digandakan: bentuk dan material dipakai bersama, hanya badan yang punya material sendiri.
-const cetakan = new Map();
-export function buildEnemy(kind) {
-  if (!cetakan.has(kind)) {
-    const e = rakitMusuh(kind);
-    e.root.remove(e.hpBar);
-    e.bodyMesh.name = 'badan'; e.body.name = 'tubuh';
-    e.legs.forEach(l => { l.name = 'kaki'; });
-    for (const m of lebur(e.body, c => c === e.bodyMesh)) m.castShadow = false;
-    e.legs.forEach(l => l.children.forEach(m => { m.castShadow = false; }));
-    cetakan.set(kind, { root: e.root, col: e.col, barY: e.hpBar.position.y });
-  }
-  const C = cetakan.get(kind), root = C.root.clone(true);
-  const body = root.getObjectByName('tubuh'), bodyMesh = root.getObjectByName('badan');
-  bodyMesh.material = bodyMesh.material.clone();
-  const hpBar = makeHpBar(); hpBar.position.y = C.barY; root.add(hpBar);
-  return { root, body, legs: root.children.filter(o => o.name === 'kaki'), bodyMesh, hpBar, col: C.col, kind, walk: Math.random() * 6, squash: 0, flash: 0, baseY: 0 };
-}
-// versi utuh (mata terpisah), dipakai cetakan dan tools/poster.html
+// Model empat monster pertama; yang lain ada di monster.js. Semuanya digambar massal oleh Pasukan (monster.js).
+// dipakai monster.js dan tools/poster.html
 export function rakitMusuh(kind) {
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);
@@ -251,4 +234,4 @@ function rakitPeluru(tower) {
   return g;
 }
 
-export { THREE };
+export { THREE, M as bagian, G as bentuk, GRAD };

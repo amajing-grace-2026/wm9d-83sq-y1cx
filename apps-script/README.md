@@ -1,4 +1,4 @@
-# Papan skor (top scorer) untuk Amajing Defender
+# Papan 5 teratas dan statistik pemain Amajing Defender
 
 Skor disimpan di Google Sheet milikmu lewat Google Apps Script. Gratis, tanpa server sendiri.
 
@@ -15,6 +15,10 @@ Skor disimpan di Google Sheet milikmu lewat Google Apps Script. Gratis, tanpa se
    export const SCORE_URL = 'URL_YANG_TADI_DISALIN';
    ```
 7. Push ulang game. Papan skor akan memakai server.
+
+Setelah terpasang, Sheet berisi dua lembar:
+- **Skor**: skor mode Tanpa Batas (5 teratas tampil di game).
+- **Statistik**: satu baris per permainan, tanpa nama. Isinya level, hasil (menang, kalah, berhenti), gelombang, lama main, dan gold per jenis menara. Ringkasannya juga tampil di game: Papan skor → Statistik.
 
 Tanpa langkah 6, papan skor tetap jalan tapi hanya tersimpan di browser masing-masing.
 
