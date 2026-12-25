@@ -742,7 +742,7 @@ function openShop() {
     confirmEl.style.display = 'flex';
     confirmEl.innerHTML = '<div class="cBig" id="cBigBox"></div>'
       + '<div class="cInfo"><div class="cTitle">' + esc(T.name) + ' · ' + esc(s.name) + '</div>'
-      + '<div class="cDesc">Skin <b>' + esc(s.name) + '</b> untuk semua ' + esc(T.name) + '. Setelah dibeli, skin langsung dipakai.</div>'
+      + '<div class="cDesc"><b>' + esc(s.name) + '</b>. ' + esc(s.desc || '') + ' Setelah dibeli, skin langsung dipakai.</div>'
       + '<div class="cPrice">Harga <b>' + s.price + ' 🪙</b> · Koinmu <b>' + have + ' 🪙</b></div>'
       + (can ? '' : '<div class="cWarn">Koin kamu kurang ' + (s.price - have) + ' 🪙</div>')
       + '<div class="cQ">Apakah kamu yakin ingin membeli skin ini?</div>'

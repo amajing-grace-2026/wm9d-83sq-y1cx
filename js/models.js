@@ -103,6 +103,112 @@ function pedestal(color, accent) {
   return g;
 }
 
+// ---------- kostum figur: bentuk badan dan kepala berubah, bukan sekadar warna ----------
+const WHITE = '#ffffff';
+const COSTUME_BASE = {
+  tentara: { skin: '#d9a878', cloth: '#55613a', trim: '#2e3522', hair: '#1e1b14', hat: null },
+  badut: { skin: '#fff6ee', cloth: '#e83a6a', trim: '#ffd23f', hair: '#ff4d6d', hat: null },
+  anime: { skin: '#ffe0cc', cloth: '#2b2d5c', trim: '#ffffff', hair: '#3a7bff', hat: null },
+  dokter: { skin: '#f0c49c', cloth: '#f4f7fb', trim: '#7fb6ff', hair: '#3a2a22', hat: null },
+  merlin: { skin: '#ffd1a6', cloth: '#3d2a7a', trim: '#ffd447', hair: '#f4f4f4', hat: null }
+};
+const isCostume = (c) => !!COSTUME_BASE[c.skinId];
+// figur manusia: pakai kostum tema bila ada, kalau tidak pakai figur klasik
+function humanFor(c, base, lvl = 0) {
+  if (!isCostume(c)) return human(base);
+  const h = human(COSTUME_BASE[c.skinId]);
+  COSTUME_DRESS[c.skinId](h, c, lvl);
+  return h;
+}
+function removeEyes(head) {
+  for (const o of [...head.children]) {
+    if (o.isMesh && o.geometry.parameters && o.geometry.parameters.radius === 0.035) head.remove(o);
+  }
+}
+// helm kubah di atas kepala (tidak menutupi wajah)
+function helmetOn(head, col, r = 0.24) {
+  head.add(M(new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), col, [0, 0.06, 0]));
+  head.add(M(G.tor(r, 0.03, 6, 24), '#2a331f', [0, 0.06, 0], [Math.PI / 2, 0, 0]));
+}
+// mata besar ala anime + rambut runcing. 'g' = grup dengan pusat kepala di (0,0,0)
+function animeFace(g, hairCol) {
+  for (let i = 0; i < 7; i++) {
+    const t = i / 6, x = (t - 0.5) * 0.4, z = -0.02 - Math.sin(t * Math.PI) * 0.1;
+    const y = 0.2 - Math.abs(t - 0.5) * 0.14;
+    g.add(M(G.cone(0.055, 0.36, 6), hairCol, [x, y + 0.14, z], [z * 2.0, 0, -x * 2.2]));
+  }
+  for (const s of [-1, 1]) {
+    const x = s * 0.075;
+    g.add(M(G.sph(0.065, 12, 10), WHITE, [x, 0, 0.17], [0, 0, 0], [1, 1.2, 0.5]));
+    g.add(M(G.sph(0.04, 10, 8), '#2a6bff', [x, -0.01, 0.19], [0, 0, 0], [1, 1, 0.5]));
+    g.add(M(G.sph(0.02, 8, 6), '#111111', [x, -0.01, 0.21]));
+    g.add(M(G.sph(0.012, 6, 5), WHITE, [x + 0.012 * s, 0.015, 0.225], [0, 0, 0], [1, 1, 1], { em: 1.5 }));
+  }
+}
+
+// Tentara: seragam loreng, helm, rompi taktis, tas punggung, sepatu boot
+function dressTentara(h, c, lvl) {
+  helmetOn(h.head, '#3d4a2c');
+  const camo = ['#6f6a3e', '#3b3f25', '#8c7b4f'];
+  const spots = [[-0.1, 1.1, 0.19], [0.09, 1.2, 0.18], [0.02, 0.98, 0.2], [-0.08, 0.92, 0.19], [0.12, 1.02, 0.15], [-0.13, 1.17, 0.15], [0.05, 0.8, 0.17]];
+  spots.forEach((p, i) => h.g.add(M(G.sph(0.08, 8, 6), camo[i % 3], p, [0, 0, 0], [1.3, 0.9, 0.35])));
+  h.g.add(M(G.box(0.42, 0.36, 0.3), '#2a3020', [0, 1.08, 0.02]));                   // rompi taktis
+  h.g.add(M(G.box(0.12, 0.12, 0.08), '#1f2418', [-0.12, 1.0, 0.2]));                // kantong
+  h.g.add(M(G.box(0.12, 0.12, 0.08), '#1f2418', [0.12, 1.0, 0.2]));
+  if (lvl >= 2) h.g.add(M(G.box(0.36, 0.42, 0.18), '#2a3020', [0, 1.1, -0.24]));   // tas punggung
+  for (const L of [h.legs.L, h.legs.R]) L.add(M(G.box(0.23, 0.14, 0.32), '#1c1c1c', [0, -0.42, 0.05]));
+}
+
+// Badut sirkus: wig pelangi keriting, hidung merah, senyum, kerah renda, baju belang, sepatu besar
+function dressBadut(h) {
+  const wig = ['#ff4d6d', '#ffd23f', '#3ad0ff', '#7bff6a'];
+  const curls = [[-0.2, 0.1, -0.02], [0.2, 0.1, -0.02], [-0.13, 0.25, 0.03], [0.13, 0.25, 0.03], [0, 0.3, -0.04], [-0.2, -0.04, -0.12], [0.2, -0.04, -0.12], [0, 0.12, -0.22]];
+  curls.forEach((p, i) => h.head.add(M(G.sph(0.1, 10, 8), wig[i % 4], p)));
+  h.head.add(M(G.sph(0.075, 10, 8), '#ff2a2a', [0, -0.03, 0.22], [0, 0, 0], [1, 1, 1], { em: 0.5 }));
+  h.head.add(M(G.tor(0.08, 0.016, 6, 14, Math.PI), '#e0184a', [0, -0.1, 0.19], [0, 0, Math.PI]));
+  h.g.add(M(G.tor(0.21, 0.05, 8, 24), WHITE, [0, 1.37, 0], [Math.PI / 2, 0, 0]));
+  for (const y of [0.86, 1.0, 1.14]) h.g.add(M(G.cyl(0.206, 0.206, 0.07, 16), '#ffd23f', [0, y, 0]));
+  for (const L of [h.legs.L, h.legs.R]) L.add(M(G.box(0.27, 0.16, 0.52), '#ffd23f', [0, -0.42, 0.12]));
+}
+
+// Pemuda anime: rambut biru runcing, mata besar, syal merah, rok lipit, kemeja putih
+function dressAnime(h) {
+  removeEyes(h.head);
+  animeFace(h.head, '#3a7bff');
+  h.g.add(M(G.tor(0.2, 0.045, 8, 24), '#ff3d6e', [0, 1.4, 0], [Math.PI / 2, 0, 0]));
+  h.g.add(M(G.box(0.09, 0.32, 0.04), '#ff3d6e', [0.11, 1.2, 0.25], [0.15, 0, 0.15]));
+  h.g.add(M(G.box(0.14, 0.32, 0.05), WHITE, [0, 1.05, 0.19]));
+  h.g.add(M(G.cyl(0.19, 0.27, 0.28, 14), '#2b2d5c', [0, 0.7, 0]));
+}
+
+// Dokter laboratorium: jas lab putih, kacamata, stetoskop, pulpen, papan catatan
+function dressDokter(h) {
+  for (const s of [-1, 1]) h.head.add(M(G.tor(0.055, 0.012, 6, 16), '#2b2f36', [s * 0.07, 0.03, 0.21]));
+  h.g.add(M(G.cyl(0.215, 0.26, 0.36, 14), '#f4f7fb', [0, 0.7, 0]));
+  h.g.add(M(G.box(0.06, 0.34, 0.05), '#dfe7f2', [-0.09, 1.04, 0.2]));
+  h.g.add(M(G.box(0.06, 0.34, 0.05), '#dfe7f2', [0.09, 1.04, 0.2]));
+  h.g.add(M(G.tor(0.2, 0.014, 5, 20, Math.PI), '#2b2f36', [0, 1.36, 0], [Math.PI / 2, 0, 0]));
+  h.g.add(M(G.cyl(0.04, 0.04, 0.02, 12), '#9aa8b8', [0.14, 0.98, 0.22], [Math.PI / 2, 0, 0]));
+  h.g.add(M(G.cyl(0.013, 0.013, 0.13, 6), '#2e6bd6', [-0.11, 1.0, 0.21], [0.2, 0, 0]));
+  h.arms.R.add(M(G.box(0.2, 0.26, 0.02), '#c9a46a', [0, -0.52, 0.12]));              // papan catatan
+}
+
+// Merlin: jenggot putih panjang, topi biru berbintang, jubah ungu bertepi emas
+function dressMerlin(h) {
+  h.g.add(M(G.cyl(0.22, 0.34, 0.72, 16), '#3d2a7a', [0, 0.5, 0]));                  // jubah panjang
+  h.g.add(M(G.cyl(0.345, 0.345, 0.05, 16), '#ffd447', [0, 0.15, 0], [0, 0, 0], [1, 1, 1], { em: 0.3 }));
+  h.head.add(M(G.cone(0.14, 0.62, 12), '#f4f4f4', [0, -0.34, 0.06], [Math.PI, 0, 0]));   // jenggot
+  h.head.add(M(G.box(0.2, 0.04, 0.05), '#f4f4f4', [0, -0.13, 0.2]));                   // kumis
+  for (const s of [-1, 1]) h.head.add(M(G.box(0.1, 0.035, 0.035), '#f4f4f4', [s * 0.08, 0.1, 0.2]));
+  h.head.add(M(G.cyl(0.3, 0.3, 0.04, 18), '#2a3fa8', [0, 0.23, 0]));                   // pinggiran topi
+  h.head.add(M(G.cone(0.23, 0.9, 14), '#2a3fa8', [0, 0.66, 0], [0.12, 0, -0.14]));     // topi penyihir
+  for (const p of [[0.08, 0.55, 0.1], [-0.06, 0.82, 0.1], [0.02, 0.4, 0.2], [-0.1, 0.5, 0.05]]) {
+    h.head.add(M(G.ico(0.035), '#ffd447', p, [0, 0, 0], [1, 1, 1], { em: 1.6 }));
+  }
+}
+
+const COSTUME_DRESS = { tentara: dressTentara, badut: dressBadut, anime: dressAnime, dokter: dressDokter, merlin: dressMerlin };
+
 // rig: objek yang dianimasikan tiap frame
 function makeRig(root, extra = {}) {
   return Object.assign({
@@ -157,7 +263,7 @@ builders.archer = (lvl, c) => {
   const root = new THREE.Group();
   root.add(pedestal(c.color, c.accent));
   const body = new THREE.Group(); root.add(body);
-  const h = human({ cloth: c.color, trim: c.accent, hat: lvl >= 1 ? '#5c3b1e' : null, hair: '#5b3a1e' });
+  const h = humanFor(c, { cloth: c.color, trim: c.accent, hat: lvl >= 1 ? '#5c3b1e' : null, hair: '#5b3a1e' }, lvl);
   body.add(h.g);
   // busur di tangan kiri
   const BZ = 0.34;   // jarak busur dari badan (z); tali di posisi ini saat tidak ditarik
@@ -248,7 +354,7 @@ builders.gunner = (lvl, c) => {
   const root = new THREE.Group();
   root.add(pedestal(c.color, c.accent));
   const body = new THREE.Group(); root.add(body);
-  const h = human({ cloth: c.color, trim: c.accent, hair: '#2a2a2a', hat: lvl >= 2 ? '#2d3a5c' : null });
+  const h = humanFor(c, { cloth: c.color, trim: c.accent, hair: '#2a2a2a', hat: lvl >= 2 ? '#2d3a5c' : null }, lvl);
   body.add(h.g);
   const gun = new THREE.Group(); gun.position.set(0.12, 1.12, 0.22); body.add(gun);
   let spinner = null;
@@ -374,12 +480,27 @@ builders.mage = (lvl, c) => {
   const root = new THREE.Group();
   root.add(pedestal(c.color, c.accent));
   const body = new THREE.Group(); root.add(body);
-  const robe = M(G.cone(0.42, 1.0, 16), c.color, [0, 0.95, 0]);
-  body.add(robe);
-  body.add(M(G.sph(0.2, 16, 12), '#ffd1a6', [0, 1.52, 0]));
-  body.add(M(G.cone(0.3, 0.42, 14), c.accent, [0, 1.8, 0], [0, 0, 0.12]));
-  body.add(M(G.sph(0.06, 8, 6), '#222', [0.08, 1.5, 0.18]));
-  body.add(M(G.sph(0.06, 8, 6), '#222', [-0.08, 1.5, 0.18]));
+  const SKN = c.skinId;
+  // jubah: badut = putih belang merah; anime dan klasik = warna tower
+  body.add(M(G.cone(0.42, 1.0, 16), SKN === 'badut' ? '#ffffff' : c.color, [0, 0.95, 0]));
+  if (SKN === 'badut') {
+    for (const [y, r] of [[0.6, 0.365], [0.9, 0.24]]) body.add(M(G.cyl(r, r, 0.08, 16), '#ff4d6d', [0, y, 0]));
+  }
+  body.add(M(G.sph(0.2, 16, 12), SKN === 'badut' ? '#fff6ee' : SKN === 'anime' ? '#ffe0cc' : '#ffd1a6', [0, 1.52, 0]));
+  if (SKN === 'badut') {
+    body.add(M(G.cone(0.3, 0.55, 14), '#ff4d6d', [0, 1.9, 0], [0, 0, 0.2]));          // topi badut
+    body.add(M(G.sph(0.07, 8, 6), '#ffd23f', [0.1, 2.2, 0]));
+    body.add(M(G.sph(0.06, 8, 6), '#ff2a2a', [0, 1.5, 0.2]));                          // hidung badut
+    body.add(M(G.tor(0.22, 0.05, 8, 24), WHITE, [0, 1.36, 0], [Math.PI / 2, 0, 0]));   // kerah renda
+  } else if (SKN !== 'anime') {
+    body.add(M(G.cone(0.3, 0.42, 14), c.accent, [0, 1.8, 0], [0, 0, 0.12]));
+  }
+  const headG = new THREE.Group(); headG.position.set(0, 1.52, 0); body.add(headG);
+  if (SKN === 'anime') animeFace(headG, '#3a7bff');
+  else {
+    headG.add(M(G.sph(0.06, 8, 6), '#222', [0.08, -0.02, 0.18]));
+    headG.add(M(G.sph(0.06, 8, 6), '#222', [-0.08, -0.02, 0.18]));
+  }
   const staff = new THREE.Group(); staff.position.set(0.42, 0.7, 0.1); body.add(staff);
   staff.add(M(G.cyl(0.035, 0.04, 1.7, 8), '#6b4a2a', [0, 0.8, 0]));
   const orb = M(G.ico(0.2), c.accent, [0, 1.85, 0], [0, 0, 0], [1, 1, 1], { em: 1.8 });
@@ -422,11 +543,21 @@ function shardsSpin(shards, t) {
   });
 }
 
+// Alkemis klasik: apron kulit, kacamata pelindung, dan botol kecil di saku apron
+function dressAlkemis(h, c) {
+  h.g.add(M(G.box(0.36, 0.44, 0.05), '#6b4426', [0, 0.92, 0.2]));
+  h.g.add(M(G.box(0.36, 0.05, 0.07), '#4b2e18', [0, 1.14, 0.2]));
+  for (const s of [-1, 1]) h.head.add(M(G.tor(0.06, 0.014, 6, 16), '#9aa8b8', [s * 0.07, 0.04, 0.2]));
+  h.head.add(M(G.box(0.05, 0.012, 0.012), '#9aa8b8', [0, 0.04, 0.2]));
+  for (const x of [-0.1, 0.1]) h.g.add(M(G.cyl(0.03, 0.03, 0.12, 8), c.accent, [x, 0.84, 0.25], [0, 0, 0], [1, 1, 1], { em: 1.0 }));
+}
+
 builders.alchemist = (lvl, c) => {
   const root = new THREE.Group();
   root.add(pedestal(c.color, c.accent));
   const body = new THREE.Group(); root.add(body);
-  const h = human({ cloth: c.color, trim: c.accent, hair: '#3d2e55', hat: '#2b1f3d' });
+  const h = isCostume(c) ? humanFor(c, {}, lvl) : human({ cloth: '#4b5a3c', trim: '#2e3a24', hair: '#5a4030', hat: null });
+  if (!isCostume(c)) dressAlkemis(h, c);
   body.add(h.g);
   const flask = new THREE.Group(); flask.position.set(0.25, 1.1, 0.4); body.add(flask);
   flask.add(M(G.sph(0.16, 14, 10), '#dff7ff', [0, 0, 0]));
@@ -476,19 +607,36 @@ builders.alchemist = (lvl, c) => {
 builders.tesla = (lvl, c) => {
   const root = new THREE.Group();
   root.add(pedestal(c.color, c.accent));
-  const pillar = M(G.cyl(0.22, 0.3, 1.5 + 0.2 * lvl, 16), '#d8dce6', [0, 0.95 + 0.1 * lvl, 0], [0, 0, 0], [1, 1, 1], { em: 0.1 });
+  // skin 'steampunk' (tema mesin uap): tiang besi, kumparan tembaga, bola kaca kuning
+  const SP = c.skinId === 'steampunk';
+  const pillar = M(G.cyl(0.22, 0.3, 1.5 + 0.2 * lvl, 16), SP ? '#3b3228' : '#d8dce6', [0, 0.95 + 0.1 * lvl, 0], [0, 0, 0], [1, 1, 1], { em: 0.1 });
   root.add(pillar);
   const coils = new THREE.Group(); root.add(coils);
   const n = 3 + lvl;
-  for (let i = 0; i < n; i++) coils.add(M(G.tor(0.36 - i * 0.02, 0.04, 6, 20), c.accent, [0, 0.55 + i * 0.27, 0], [Math.PI / 2, 0, 0], [1, 1, 1], { em: 1.0 }));
+  for (let i = 0; i < n; i++) coils.add(M(G.tor(0.36 - i * 0.02, 0.04, 6, 20), SP ? '#b8673a' : c.accent, [0, 0.55 + i * 0.27, 0], [Math.PI / 2, 0, 0], [1, 1, 1], { em: SP ? 0.2 : 1.0 }));
   const orbY = 1.95 + 0.2 * lvl;
-  const orb = M(G.sph(0.36, 16, 12), c.accent, [0, orbY, 0], [0, 0, 0], [1, 1, 1], { em: 1.8 });
+  const orb = M(G.sph(0.36, 16, 12), SP ? '#ffe2a0' : c.accent, [0, orbY, 0], [0, 0, 0], [1, 1, 1], { em: SP ? 1.2 : 1.8 });
   root.add(orb);
+  const gears = [], puffs = [];
+  if (SP) {
+    for (let i = 0; i < 3; i++) root.add(M(G.cyl(0.27, 0.27, 0.07, 16), '#c8913a', [0, 0.7 + i * 0.5, 0]));   // cincin kuningan
+    for (const [r, x, y] of [[0.22, -0.42, 1.25 + 0.1 * lvl], [0.15, 0.4, 0.75]]) {
+      const g = new THREE.Group(); g.position.set(x, y, 0.2); root.add(g);
+      g.add(M(G.cyl(r, r, 0.08, 12), '#c8913a', [0, 0, 0], [Math.PI / 2, 0, 0]));
+      for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; g.add(M(G.box(0.07, 0.07, 0.09), '#c8913a', [Math.cos(a) * r, Math.sin(a) * r, 0])); }
+      g.add(M(G.cyl(r * 0.35, r * 0.35, 0.1, 8), '#3b3228', [0, 0, 0.02], [Math.PI / 2, 0, 0]));
+      gears.push(g);
+    }
+    for (let i = 0; i < 4; i++) {
+      const p = M(G.sph(0.14, 10, 8), '#f4f7ff', [0, 0, 0], [0, 0, 0], [1, 1, 1], { em: 0.3 });
+      p.visible = false; root.add(p); puffs.push({ m: p, t: i * 0.7, life: -1 });
+    }
+  }
   const rings = [];
   if (lvl >= 1) { const r = M(G.tor(0.6, 0.04, 6, 36), '#7fe0ff', [0, orbY, 0], [Math.PI / 2, 0, 0], [1, 1, 1], { em: 2 }); root.add(r); rings.push(r); }
   if (lvl >= 2) { const r = M(G.tor(0.6, 0.04, 6, 36), '#7fe0ff', [0, orbY, 0], [0, 0, 0], [1, 1, 1], { em: 2 }); root.add(r); rings.push(r); }
   if (lvl >= 3) for (let i = 0; i < 4; i++) root.add(M(G.sph(0.1, 8, 6), '#bff3ff', [Math.cos(i * 1.57) * 0.9, orbY, Math.sin(i * 1.57) * 0.9], [0, 0, 0], [1, 1, 1], { em: 3 }));
-  const rig = makeRig(root, { coils, orb, rings, orbY, t: 0 });
+  const rig = makeRig(root, { coils, orb, rings, orbY, t: 0, gears, puffs });
   rig.fire = function () { this.recoil = 1; this.flash = 1; this.fireT = 0.25; };
   rig.update = function (dt, aim) {
     this.t += dt;
@@ -498,38 +646,19 @@ builders.tesla = (lvl, c) => {
     this.orb.position.y = this.orbY + Math.sin(this.t * 3) * 0.05;
     this.orb.scale.setScalar(1 + this.flash * 0.4);
     for (const r of this.rings) r.rotation.y += dt * 2;
-    if (aim !== undefined && aim !== null) this.root.rotation.y = -aim + Math.PI / 2;
-  };
-  return rig;
-};
-
-builders.sniper = (lvl, c) => {
-  const root = new THREE.Group();
-  root.add(pedestal(c.color, c.accent));
-  const h = 1.6 + 0.25 * lvl;
-  root.add(M(G.cyl(0.2, 0.3, h, 12), c.color, [0, 0.25 + h / 2, 0]));
-  root.add(M(G.cyl(0.36, 0.36, 0.08, 12), c.accent, [0, 0.25 + h, 0]));
-  const top = 0.25 + h;
-  const aim = new THREE.Group(); aim.position.set(0, top + 0.1, 0); root.add(aim);
-  aim.add(M(G.box(0.22, 0.2, 0.5), '#3a3f4a', [0, 0.05, 0.1]));
-  aim.add(M(G.cyl(0.05, 0.05, 1.4, 8), '#2a2f3a', [0, 0.05, 0.9], [Math.PI / 2, 0, 0]));
-  aim.add(M(G.cyl(0.1, 0.1, 0.2, 10), '#2a2f3a', [0, 0.25, 0.2]));
-  const lens = M(G.sph(0.08, 10, 8), c.accent, [0, 0.25, 0.32], [0, 0, 0], [1, 1, 1], { em: 3 });
-  aim.add(lens);
-  const flag = lvl >= 3 ? M(G.box(0.5, 0.25, 0.02), c.accent, [0.3, top + 0.5, 0], [0, 0, 0], [1, 1, 1], { em: 0.4 }) : null;
-  if (flag) root.add(flag);
-  if (lvl >= 2) root.add(M(G.tor(0.36, 0.04, 6, 24), '#ffe9a8', [0, top - 0.3, 0], [Math.PI / 2, 0, 0], [1, 1, 1], { em: 0.8 }));
-  const rig = makeRig(root, { aimG: aim, lens, recoilZ: 0 });
-  rig.update = function (dt, yaw) {
-    this.recoil = Math.max(0, this.recoil - dt * 6);
-    if (yaw !== undefined && yaw !== null) {
-      let d = yaw - this.yaw;
-      while (d > Math.PI) d -= Math.PI * 2;
-      while (d < -Math.PI) d += Math.PI * 2;
-      this.yaw += d * Math.min(1, dt * 8);
-      this.aimG.rotation.y = -this.yaw + Math.PI / 2;
+    for (const g of this.gears) g.rotation.z += dt * (1.2 + this.flash * 6);
+    for (const p of this.puffs) {
+      if (p.life < 0) {
+        p.t -= dt;
+        if (p.t <= 0) { p.life = 0; p.m.visible = true; }
+        continue;
+      }
+      p.life += dt;
+      p.m.position.set(0.25 * Math.sin(p.life * 3), 2.4 + p.life * 0.9, 0.1);
+      p.m.scale.setScalar(0.5 + p.life * 1.1);
+      if (p.life > 1.5) { p.life = -1; p.t = 0.6 + Math.random() * 0.5; p.m.visible = false; }
     }
-    this.aimG.position.z = -this.recoil * 0.15;
+    if (aim !== undefined && aim !== null) this.root.rotation.y = -aim + Math.PI / 2;
   };
   return rig;
 };
@@ -537,7 +666,7 @@ builders.sniper = (lvl, c) => {
 export function buildTower(type, lvl, skinId = 'klasik') {
   const base = TOWERS[type];
   const skin = getSkin(type, skinId);
-  const c = Object.assign({}, base, { color: skin.pal.color, accent: skin.pal.accent });
+  const c = Object.assign({}, base, { color: skin.pal.color, accent: skin.pal.accent, skinId: skin.id });
   REAL = true;
   let rig;
   try { rig = builders[base.char](lvl, c); } finally { REAL = false; }
@@ -546,7 +675,7 @@ export function buildTower(type, lvl, skinId = 'klasik') {
   const MZ = {
     arrow: ['bow', [0.1, 0, 0.62]], rapid: ['gun', [0, 0.02, 1.12]], spread: ['tube', [0, 0, 1.08]],
     bomb: ['tubeG', [0, 1.6, 0]], frost: ['orb', [0, 0, 0]], venom: ['flask', [0, 0.05, 0.25]],
-    bolt: ['orb', [0, 0, 0]], sniper: ['rifle', [0, 0.05, 1.52]]
+    bolt: ['orb', [0, 0, 0]], sniper: ['rifle', [0, 0.02, 1.26]]
   };
   const anchor = new THREE.Object3D();
   const spec = MZ[type];
@@ -747,12 +876,14 @@ builders.gunner = (lvl, c) => {
   const root = new THREE.Group();
   root.add(pedestal(c.color, c.accent));
   const body = new THREE.Group(); root.add(body);
-  const h = human({ cloth: '#2f6f9a', trim: '#f2e3c4', hair: '#4a2f1d', hat: '#d9b77a' });
+  const h = humanFor(c, { cloth: '#2f6f9a', trim: '#f2e3c4', hair: '#4a2f1d', hat: '#d9b77a' }, lvl);
   body.add(h.g);
-  // rompi taktis (biru baja) dan kantong magazin krem
-  body.add(M(G.box(0.44, 0.46, 0.32), '#3d86b8', [0, 1.06, 0.02]));
-  body.add(M(G.box(0.1, 0.14, 0.06), '#f2e3c4', [0.2, 1.0, 0.2]));
-  body.add(M(G.box(0.1, 0.14, 0.06), '#f2e3c4', [-0.2, 1.0, 0.2]));
+  // rompi taktis (biru baja) dan kantong magazin krem (kostum tema sudah punya rompi sendiri)
+  if (!isCostume(c)) {
+    body.add(M(G.box(0.44, 0.46, 0.32), '#3d86b8', [0, 1.06, 0.02]));
+    body.add(M(G.box(0.1, 0.14, 0.06), '#f2e3c4', [0.2, 1.0, 0.2]));
+    body.add(M(G.box(0.1, 0.14, 0.06), '#f2e3c4', [-0.2, 1.0, 0.2]));
+  }
   // ransel untuk tingkat tinggi
   if (lvl >= 2) body.add(M(G.box(0.42, 0.5, 0.18), '#b8862a', [0, 1.1, -0.26]));
 
@@ -810,45 +941,56 @@ builders.gunner = (lvl, c) => {
   return rig;
 };
 
-// Penembak Jitu: menara kayu, sandbag, dan senapan bolt-action dengan teleskop
+// Penembak Jitu: tiarap di tanah di balik karung pasir, berbalut kain ghillie (atau seragam gurun).
+// Senapan laras panjang bertumpu bipod, bukan di atas menara.
 builders.sniper = (lvl, c) => {
   const root = new THREE.Group();
   root.add(pedestal(c.color, c.accent));
-  const h = 1.2 + 0.2 * lvl;
-  const top = 0.3 + h;
-  // kaki menara kayu
-  for (const [x, z] of [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]]) root.add(M(G.box(0.12, h, 0.12), '#7a5230', [x, 0.3 + h / 2, z]));
-  // geladak dan tangga
-  root.add(M(G.box(1.15, 0.1, 1.15), '#9a6b3a', [0, top, 0]));
-  root.add(M(G.box(0.14, 0.14, 0.9), '#6a4424', [0.55, 0.3 + h * 0.4, 0.2]));
-  // sandbag di depan
-  for (let i = 0; i < 4; i++) root.add(M(G.box(0.34, 0.2, 0.2), '#d8c18a', [-0.5 + i * 0.34, top + 0.15, 0.5], [0, 0, 0]));
-  root.add(M(G.box(0.34, 0.2, 0.2), '#cdb47a', [-0.2, top + 0.32, 0.5]));
-  // penembak berlutut di balik sandbag
+  const desert = c.skinId === 'tentara';
+  const coat = desert ? '#b8995e' : '#4a5e2c';
+  const suit = desert ? ['#c9b07a', '#9a7a48', '#6b5632', '#d8c393'] : ['#4f6b33', '#6b5b2e', '#3b4a28', '#8a7a4a'];
   const body = new THREE.Group(); root.add(body);
-  const hm = human({ cloth: '#7a4e8c', trim: '#f5e3f0', hair: '#3a2a1e', hat: '#5b3a6e', scale: 0.8 });
-  hm.g.position.set(0, top + 0.02, -0.15);
-  body.add(hm.g);
-  // senapan bolt-action dengan teleskop
-  const rifle = new THREE.Group(); rifle.position.set(0.02, top + 0.45, 0.2); body.add(rifle);
-  rifle.add(M(G.box(0.12, 0.16, 0.9), '#6b4a2a', [0, 0, -0.1]));
-  rifle.add(M(G.cyl(0.028, 0.028, 1.25, 8), '#2a2f3a', [0, 0.05, 0.85], [Math.PI / 2, 0, 0]));
-  rifle.add(M(G.cyl(0.065, 0.065, 0.5, 10), '#15181f', [0, 0.17, 0.32]));
-  rifle.add(M(G.cyl(0.075, 0.075, 0.04, 10), '#15181f', [0, 0.17, 0.58], [Math.PI / 2, 0, 0]));
-  rifle.add(M(G.cyl(0.05, 0.05, 0.03, 10), c.accent, [0, 0.17, -0.02], [Math.PI / 2, 0, 0], [1, 1, 1], { em: 2 }));
-  rifle.add(M(G.cyl(0.02, 0.02, 0.12, 6), '#2a2f3a', [0, -0.03, 0.4], [0, 0, 0]));
-  rifle.add(M(G.cyl(0.04, 0.035, 0.12, 8), '#1f232b', [0, 0.02, 1.52], [Math.PI / 2, 0, 0]));   // peredam
-  // bipod
-  rifle.add(M(G.cyl(0.014, 0.014, 0.3, 6), '#2a2f3a', [-0.06, -0.15, 0.8], [0.25, 0, 0.3]));
-  rifle.add(M(G.cyl(0.014, 0.014, 0.3, 6), '#2a2f3a', [0.06, -0.15, 0.8], [0.25, 0, -0.3]));
-  // tingkat lanjut: teleskop pengamat, tiang bendera, lampu sinyal
-  if (lvl >= 1) root.add(M(G.cyl(0.06, 0.08, 0.5, 8), '#3a3f4a', [-0.45, top + 0.35, -0.42], [0, 0, 0.2]));
-  if (lvl >= 2) root.add(M(G.box(0.8, 0.06, 0.8), '#3d5a2a', [0, top + 0.9, 0], [0.2, 0, 0], [1, 1, 1]));  // jaring kamuflase
-  if (lvl >= 3) {
-    root.add(M(G.cyl(0.025, 0.025, 1.2, 6), '#cfd3da', [0.7, top + 0.6, -0.6]));
-    root.add(M(G.box(0.5, 0.28, 0.02), c.accent, [0.95, top + 1.05, -0.6], [0, 0, 0], [1, 1, 1], { em: 0.6 }));
+  // badan tiarap (kapsul di sepanjang sumbu z = arah tembak)
+  body.add(M(G.cap(0.2, 0.9), coat, [0, 0.26, 0.05], [Math.PI / 2, 0, 0]));
+  for (let i = 0; i < 18; i++) {           // jumbai kain ghillie
+    const z = -0.5 + i * 0.07;
+    const x = Math.sin(i * 2.3) * 0.13;
+    const y = 0.4 + Math.abs(Math.cos(i * 1.7)) * 0.06;
+    body.add(M(G.sph(0.075, 6, 5), suit[i % suit.length], [x, y, z], [0, 0, 0], [1, 0.5, 1.4]));
   }
-  const rig = makeRig(root, { body, rifle, recoilZ: 0 });
+  // kaki lurus ke belakang dan sepatu
+  for (const s of [-1, 1]) {
+    body.add(M(G.cap(0.12, 0.5), coat, [s * 0.1, 0.22, -0.6], [Math.PI / 2, 0, 0]));
+    body.add(M(G.box(0.16, 0.12, 0.22), '#2a2016', [s * 0.1, 0.2, -0.98]));
+  }
+  // kepala dengan tudung (atau helm gurun)
+  const head = new THREE.Group(); head.position.set(0, 0.36, 0.84); body.add(head);
+  head.add(M(G.sph(0.12, 14, 10), '#d9a878', [0, 0, 0]));
+  if (desert) {
+    head.add(M(new THREE.SphereGeometry(0.145, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), '#6b5632', [0, 0.03, -0.01]));
+    head.add(M(G.tor(0.145, 0.018, 6, 20), '#3f3320', [0, 0.03, -0.01], [Math.PI / 2, 0, 0]));
+  } else {
+    head.add(M(new THREE.SphereGeometry(0.15, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), coat, [0, 0.02, -0.02]));
+  }
+  // lengan ke depan, memegang senapan
+  for (const s of [-1, 1]) {
+    body.add(M(G.cap(0.05, 0.38), coat, [s * 0.1, 0.33, 0.6], [Math.PI / 2, 0, 0]));
+    body.add(M(G.sph(0.05, 8, 6), '#d9a878', [s * 0.05, 0.31, 0.86]));
+  }
+  // karung pasir di depan (parapet)
+  for (const x of [-0.3, -0.1, 0.1, 0.3]) body.add(M(G.box(0.22, 0.14, 0.22), '#d8c18a', [x, 0.07, 1.05]));
+  if (lvl >= 2) for (const x of [-0.2, 0, 0.2]) body.add(M(G.box(0.22, 0.14, 0.22), '#cdb47a', [x, 0.21, 1.1]));
+  // senapan bolt-action: popor, rumah baut, laras, peredam, teleskop, dan bipod
+  const rifle = new THREE.Group(); rifle.position.set(0, 0.42, 0.42); body.add(rifle);
+  rifle.add(M(G.box(0.12, 0.16, 0.6), '#5c4327', [0, 0, -0.35]));
+  rifle.add(M(G.box(0.1, 0.12, 0.26), '#2a2f3a', [0, 0.02, 0.1]));
+  rifle.add(M(G.cyl(0.022, 0.022, 0.95, 8), '#15181f', [0, 0.02, 0.7], [Math.PI / 2, 0, 0]));
+  rifle.add(M(G.cyl(0.035, 0.035, 0.12, 8), '#1f232b', [0, 0.02, 1.2], [Math.PI / 2, 0, 0]));
+  rifle.add(M(G.cyl(0.035, 0.035, 0.28, 10), '#15181f', [0, 0.12, 0.05], [Math.PI / 2, 0, 0]));   // teleskop
+  rifle.add(M(G.sph(0.03, 8, 6), c.accent, [0, 0.12, 0.19], [0, 0, 0], [1, 1, 1], { em: 2 }));     // lensa
+  for (const s of [-1, 1]) rifle.add(M(G.cyl(0.01, 0.01, 0.42, 6), '#2a2f3a', [s * 0.05, -0.2, 0.5], [0, 0, s * 0.12]));   // bipod
+  if (lvl >= 1) body.add(M(G.box(0.3, 0.2, 0.22), '#3a3f4a', [0.55, 0.1, -0.2]));   // kotak amunisi cadangan
+  const rig = makeRig(root, { body, rifle, rifleZ: 0.42, recoilZ: 0 });
   rig.update = function (dt, yaw) {
     this.recoil = Math.max(0, this.recoil - dt * 6);
     if (yaw !== undefined && yaw !== null) {
@@ -858,7 +1000,7 @@ builders.sniper = (lvl, c) => {
       this.yaw += d * Math.min(1, dt * 8);
       this.root.rotation.y = -this.yaw + Math.PI / 2;
     }
-    this.rifle.position.z = 0.2 - this.recoil * 0.12;
+    this.rifle.position.z = this.rifleZ - this.recoil * 0.12;
     this.rifle.rotation.x = -this.recoil * 0.05;
   };
   return rig;
@@ -866,13 +1008,17 @@ builders.sniper = (lvl, c) => {
 
 // Meriam: mortir pada kereta roda berjari-jari, tabung bercincin, peti amunisi
 builders.mortar = (lvl, c) => {
+  // palet tiap kostum: loreng hutan, atau konfeti sirkus
+  const K = c.skinId === 'tentara' ? { cart: '#4b5a33', wood: '#55613a', tube: '#5e6b3e', ring: '#2e3522', crate: '#3a4426' }
+    : c.skinId === 'badut' ? { cart: '#ffd23f', wood: '#ff4d6d', tube: '#ff4d6d', ring: '#ffffff', crate: '#3ad0ff' }
+    : { cart: '#6b4a2a', wood: '#8a5f35', tube: '#3a414d', ring: '#5b6475', crate: '#5a4a2a' };
   const root = new THREE.Group();
   root.add(pedestal(c.color, c.accent));
   const cart = new THREE.Group(); cart.position.y = 0.3; root.add(cart);
   // pelat dasar dan kereta
   cart.add(M(G.cyl(0.62, 0.62, 0.08, 20), '#4a4f58', [0, 0.06, 0]));
-  cart.add(M(G.box(1.5, 0.12, 0.7), '#6b4a2a', [0, 0.5, 0]));
-  cart.add(M(G.box(1.5, 0.05, 0.8), '#8a5f35', [0, 0.58, 0]));
+  cart.add(M(G.box(1.5, 0.12, 0.7), K.cart, [0, 0.5, 0]));
+  cart.add(M(G.box(1.5, 0.05, 0.8), K.wood, [0, 0.58, 0]));
   cart.add(M(G.cyl(0.05, 0.05, 1.7, 8), '#2a2f38', [0, 0.36, 0], [0, 0, Math.PI / 2]));
   // roda berjari-jari
   const wheels = [];
@@ -891,9 +1037,21 @@ builders.mortar = (lvl, c) => {
   const tubeG = new THREE.Group(); tubeG.position.set(0, 0.62, 0); cart.add(tubeG);
   // tabung condong ke +z (arah tembak). Positif = moncong ke depan
   tubeG.rotation.x = 1.05;
-  const tubeCol = lvl >= 3 ? '#c9982f' : '#3a414d';
+  const tubeCol = lvl >= 3 ? '#c9982f' : K.tube;
   tubeG.add(M(G.cyl(0.2, 0.24, 1.5, 18), tubeCol, [0, 0.75, 0], [0, 0, 0], [1, 1, 1], { em: lvl >= 3 ? 0.15 : 0 }));
-  for (let i = 0; i < 4; i++) tubeG.add(M(G.tor(0.23, 0.022, 6, 22), '#5b6475', [0, 0.25 + i * 0.32, 0], [Math.PI / 2, 0, 0]));
+  for (let i = 0; i < 4; i++) tubeG.add(M(G.tor(0.23, 0.022, 6, 22), K.ring, [0, 0.25 + i * 0.32, 0], [Math.PI / 2, 0, 0]));
+  // kamuflase loreng di tabung (tentara) atau mulut terompet konfeti (badut)
+  if (c.skinId === 'tentara') {
+    for (const [x, y, z, col] of [[0.2, 0.6, 0.1, '#3b3f25'], [-0.18, 1.0, 0.15, '#6f6a3e'], [0.15, 1.2, -0.1, '#8c7b4f'], [-0.2, 0.3, -0.12, '#6f6a3e']]) {
+      tubeG.add(M(G.sph(0.12, 8, 6), col, [x, y, z], [0, 0, 0], [1, 0.5, 1]));
+    }
+  } else if (c.skinId === 'badut') {
+    tubeG.add(M(G.cyl(0.27, 0.18, 0.3, 16), '#3ad0ff', [0, 1.72, 0]));
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2;
+      tubeG.add(M(G.sph(0.05, 6, 5), ['#ffd23f', '#7bff6a', '#3ad0ff', '#ff4d6d'][i % 4], [Math.cos(a) * 0.45, 1.95 + (i % 3) * 0.12, Math.sin(a) * 0.45]));
+    }
+  }
   tubeG.add(M(G.cyl(0.27, 0.27, 0.14, 18), '#2a2f38', [0, 1.5, 0]));
   // sirip stabilisator di moncong
   for (let i = 0; i < 3; i++) {
@@ -903,10 +1061,10 @@ builders.mortar = (lvl, c) => {
   const fuse = M(G.sph(0.07, 8, 6), '#ffdf6b', [0, 1.6, 0], [0, 0, 0], [1, 1, 1], { em: 3 });
   tubeG.add(fuse);
   // peti amunisi
-  cart.add(M(G.box(0.6, 0.32, 0.46), '#5a4a2a', [-0.1, 0.7, -0.55]));
+  cart.add(M(G.box(0.6, 0.32, 0.46), K.crate, [-0.1, 0.7, -0.55]));
   cart.add(M(G.box(0.62, 0.05, 0.48), c.accent, [-0.1, 0.87, -0.55], [0, 0, 0], [1, 1, 1], { em: 0.2 }));
   if (lvl >= 1) {
-    cart.add(M(G.box(0.6, 0.32, 0.46), '#5a4a2a', [0.45, 0.7, -0.55]));
+    cart.add(M(G.box(0.6, 0.32, 0.46), K.crate, [0.45, 0.7, -0.55]));
     cart.add(M(G.box(0.55, 0.25, 0.4), '#3a414d', [0.5, 0.86, -0.1]));
   }
   if (lvl >= 2) cart.add(M(G.box(1.3, 0.9, 0.06), '#5b6475', [0, 1.0, 0.5], [0, 0, 0], [1, 1, 1], { em: 0.1 }));
@@ -932,9 +1090,9 @@ builders.shotgun = (lvl, c) => {
   const root = new THREE.Group();
   root.add(pedestal(c.color, c.accent));
   const body = new THREE.Group(); root.add(body);
-  const h = human({ cloth: '#8a4a6a', trim: '#f6d6e6', hair: '#4a2a3a', hat: '#c46a8a' });
+  const h = humanFor(c, { cloth: '#8a4a6a', trim: '#f6d6e6', hair: '#4a2a3a', hat: '#c46a8a' }, lvl);
   body.add(h.g);
-  body.add(M(G.box(0.44, 0.46, 0.32), '#9c5a7c', [0, 1.06, 0.02]));
+  if (!isCostume(c)) body.add(M(G.box(0.44, 0.46, 0.32), '#9c5a7c', [0, 1.06, 0.02]));
   const tube = new THREE.Group(); tube.position.set(0.1, 1.12, 0.2); body.add(tube);
   const n = [2, 3, 5, 5][lvl];
   for (let i = 0; i < n; i++) {
