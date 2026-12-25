@@ -1007,66 +1007,74 @@ function spinPreview(type, skinId) {
 function refreshThumbs() { for (const k of Object.keys(THUMBS)) delete THUMBS[k]; makeThumbs(); }
 
 /* =============================== intro =============================== */
+// poster aksi mendekat, judul menghantam layar, bara api beterbangan
 function runIntro(onDone) {
   const el = document.getElementById('intro');
   const cv = document.getElementById('introCv');
+  const img = document.getElementById('introImg');
   const g = cv.getContext('2d');
-  const DUR = 4800, IMPACT = 2.6;
-  let w = 0, h = 0, done = false, skipped = false, impacted = false;
-  let stars = [], sparks = [];
-  const resize = () => { w = cv.width = innerWidth; h = cv.height = innerHeight; };
+  const DUR = 5, IMPACT = 1.5;
+  let w = 0, h = 0, k = 1, done = false, impacted = false, t0 = 0, last = 0;
+  const bara = [], sparks = [];
+  const resize = () => { k = Math.min(1.5, devicePixelRatio || 1); w = innerWidth; h = innerHeight; cv.width = w * k; cv.height = h * k; };
   resize();
   addEventListener('resize', resize);
-  const newStar = (s) => { s.x = (Math.random() - 0.5) * 2400; s.y = (Math.random() - 0.5) * 1600; s.z = 900 + Math.random() * 700; return s; };
-  for (let i = 0; i < 320; i++) stars.push(newStar({}));
-  for (const s of stars) s.z = Math.random() * 1600 + 30;
-  const finish = () => { if (done) return; done = true; el.classList.add('out'); setTimeout(() => { el.remove(); onDone(); }, 900); };
-  el.addEventListener('click', () => { skipped = true; });
-  el.addEventListener('touchstart', () => { skipped = true; }, { passive: true });
-  const keyOnce = (ev) => { if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Escape') { skipped = true; document.removeEventListener('keydown', keyOnce); } };
-  document.addEventListener('keydown', keyOnce);
+  const finish = () => {
+    if (done) return;
+    done = true;
+    removeEventListener('resize', resize);
+    document.removeEventListener('keydown', tekan);
+    el.classList.add('out');
+    setTimeout(() => { el.remove(); onDone(); }, 800);
+  };
+  const tekan = (ev) => { if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Escape') finish(); };
+  el.addEventListener('click', finish);
+  document.addEventListener('keydown', tekan);
+  const baru = (b, awal) => { b.x = Math.random() * w; b.y = awal ? Math.random() * h : h + 10; b.v = 40 + Math.random() * 130; b.g = Math.random() * 6; b.r = 0.8 + Math.random() * 2.2; return b; };
+  for (let i = 0; i < 60; i++) bara.push(baru({}, true));
   function burst() {
     impacted = true;
     el.classList.add('impact');
     AU.play('boom');
-    for (let i = 0; i < 110; i++) {
-      const a = Math.random() * Math.PI * 2, s = 2 + Math.random() * 10, pick = Math.random();
-      sparks.push({ x: 0, y: 0, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 3, life: 1, r: 1.5 + Math.random() * 3.5, col: pick < 0.45 ? '#ffd34d' : pick < 0.75 ? '#ffffff' : '#ff9a3c' });
+    const q = document.getElementById('logoWrap').getBoundingClientRect(), cy = q.top + q.height * 0.4;
+    for (let i = 0; i < 130; i++) {
+      const a = Math.random() * Math.PI * 2, s = 150 + Math.random() * 800, p = Math.random();
+      sparks.push({ x: w / 2 + (Math.random() - 0.5) * q.width * 0.6, y: cy, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 200, life: 1, r: 1 + Math.random() * 2, col: p < 0.45 ? '#ffd34d' : p < 0.7 ? '#fff6dc' : '#ff8a2a' });
     }
   }
-  const t0 = performance.now(); let last = t0;
   function frame(now) {
     if (done) return;
     const t = (now - t0) / 1000;
-    if (skipped || t * 1000 >= DUR) return finish();
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    g.fillStyle = 'rgba(8,16,10,0.32)'; g.fillRect(0, 0, w, h);
-    const speed = t < IMPACT ? 1100 : 1100 * Math.max(0.05, Math.exp(-(t - IMPACT) * 3.2));
-    const cx = w / 2, cy = h / 2, f = Math.min(w, h) * 0.55;
-    for (const s of stars) {
-      const pz = s.z; s.z -= speed * dt;
-      if (s.z < 4) newStar(s);
-      if (s.z > 1600) continue;
-      const kx = f / s.z, px = f / (s.z + speed * dt * 0.6);
-      const x1 = cx + s.x * px, y1 = cy + s.y * px, x2 = cx + s.x * kx, y2 = cy + s.y * kx;
-      const near = 1 - s.z / 1600;
-      g.strokeStyle = 'rgba(230,255,235,' + Math.min(1, near * 1.25) + ')';
-      g.lineWidth = Math.max(0.6, near * 2.6);
-      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    if (t >= DUR) return finish();
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+    g.setTransform(k, 0, 0, k, 0, 0);
+    g.clearRect(0, 0, w, h);
+    g.globalCompositeOperation = 'lighter';
+    g.lineCap = 'round';
+    for (const b of bara) {
+      b.y -= b.v * dt; b.g += dt * 3; b.x += Math.sin(b.g) * 26 * dt;
+      if (b.y < -10) baru(b);
+      g.globalAlpha = 0.45 + 0.4 * Math.sin(b.g * 2);
+      g.fillStyle = '#ff9a30';
+      g.beginPath(); g.arc(b.x, b.y, b.r, 0, Math.PI * 2); g.fill();
     }
     if (!impacted && t >= IMPACT) burst();
-    const sx = cx, sy = cy - h * 0.02;
+    const rem = Math.pow(0.12, dt);
     for (let i = sparks.length - 1; i >= 0; i--) {
       const p = sparks[i];
-      p.x += p.vx; p.y += p.vy; p.vx *= 0.965; p.vy = p.vy * 0.965 + 0.09; p.life -= 0.012;
+      p.vx *= rem; p.vy = p.vy * rem + 420 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt * 0.8;
       if (p.life <= 0) { sparks.splice(i, 1); continue; }
-      g.globalAlpha = Math.max(0, p.life); g.fillStyle = p.col;
-      g.beginPath(); g.arc(sx + p.x, sy + p.y, p.r * (0.5 + p.life), 0, Math.PI * 2); g.fill();
+      g.globalAlpha = p.life; g.strokeStyle = p.col; g.lineWidth = p.r * (0.5 + p.life);
+      g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - p.vx * 0.04, p.y - p.vy * 0.04); g.stroke();
     }
     g.globalAlpha = 1;
     requestAnimationFrame(frame);
   }
-  requestAnimationFrame(frame);
+  // mulai setelah gambar siap; jaringan lambat tidak menahan lebih dari 2 detik
+  let mulai = false;
+  const go = () => { if (mulai || done) return; mulai = true; el.classList.add('siap'); t0 = last = performance.now(); requestAnimationFrame(frame); };
+  img.decode().then(go, go);
+  setTimeout(go, 2000);
 }
 
 /* =============================== loop utama =============================== */
